@@ -3,18 +3,74 @@ import SwiftUI
 /// The main screen: a full-screen web view with a bottom bar (#3).
 struct BrowserScreen: View {
     @Environment(AppModel.self) private var app
+    @State private var showMenu = false
+    @State private var showTranscript = false
+    @State private var bottomChromeHeight: CGFloat = 0
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "leaf")
-                .font(.system(size: 48))
-                .foregroundStyle(.tint)
-            Text("Oak")
-                .font(.largeTitle.bold())
-            Text("Agentic browser. Coming soon.")
-                .foregroundStyle(.secondary)
+        ZStack(alignment: .bottom) {
+            WebViewContainer(engine: app.browser)
+                .ignoresSafeArea()
+                .accessibilityIdentifier("webView")
+                .overlay(alignment: .top) { LoadingBar(progress: app.browser.estimatedProgress,
+                                                       isLoading: app.browser.isLoading) }
+
+            VStack(spacing: 8) {
+                if let answer = app.session.finalAnswer {
+                    AnswerCard(markdown: answer,
+                               onShowSteps: { showTranscript = true },
+                               onDismiss: { app.session.finalAnswer = nil })
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                BottomBar(showMenu: $showMenu, showTranscript: $showTranscript)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .frame(maxWidth: 720)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomChromeHeight = $0 }
+            .animation(.snappy, value: app.session.finalAnswer)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityIdentifier("placeholder")
+        .onChange(of: bottomChromeHeight) { _, h in app.browser.setBottomObscuredInset(h) }
+        .sheet(isPresented: $showTranscript) {
+            TranscriptPanel()
+                .environment(app)
+        }
+        .sheet(isPresented: $showMenu) {
+            MenuSheet()
+                .environment(app)
+        }
+        .onExitCommandIfAvailable { if app.session.isRunning { app.session.stop() } }
+        .task {
+            if app.browser.url == nil { app.browser.loadWelcomePage() }
+        }
+    }
+}
+
+/// A thin progress bar at the top of the web view while a page loads.
+private struct LoadingBar: View {
+    let progress: Double
+    let isLoading: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            Rectangle()
+                .fill(.tint)
+                .frame(width: geo.size.width * progress, height: 2)
+                .opacity(isLoading && progress < 1 ? 1 : 0)
+                .animation(.easeOut(duration: 0.2), value: progress)
+        }
+        .frame(height: 2)
+        .allowsHitTesting(false)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func onExitCommandIfAvailable(_ action: @escaping () -> Void) -> some View {
+        #if os(macOS)
+        onExitCommand(perform: action)
+        #else
+        self
+        #endif
     }
 }

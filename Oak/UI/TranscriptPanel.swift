@@ -1,0 +1,99 @@
+import SwiftUI
+
+/// The transcript sheet: steps, tool calls and the final answer (#3, #7).
+struct TranscriptPanel: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if app.session.transcript.isEmpty {
+                    ContentUnavailableView("No steps yet", systemImage: "list.bullet.rectangle",
+                                           description: Text("Ask Oak something to see what it does here."))
+                } else {
+                    List(app.session.transcript.steps) { step in
+                        TranscriptRow(step: step)
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("Steps")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        #else
+        .frame(minWidth: 480, minHeight: 420)
+        #endif
+    }
+}
+
+private struct TranscriptRow: View {
+    let step: TranscriptStep
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .foregroundStyle(tint)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 3) {
+                content
+                HStack(spacing: 6) {
+                    Text(step.date, style: .time)
+                    if let p = step.provider { Text("· \(p.description)") }
+                }
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch step.kind {
+        case .userPrompt(let t): Text(t).fontWeight(.semibold)
+        case .thought(let t): Text(t).foregroundStyle(.secondary).italic()
+        case .toolCall(let name, let input, let result, _):
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.callout.monospaced().weight(.medium))
+                if !input.isEmpty { Text(input).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(3) }
+                if !result.isEmpty { Text(result).font(.caption).foregroundStyle(.secondary).lineLimit(4) }
+            }
+        case .handoff(let t), .providerSwitch(let t), .notice(let t): Text(t)
+        case .error(let t): Text(t).foregroundStyle(.red)
+        case .answer(let t): Text(AnswerCard.render(t))
+        }
+    }
+
+    private var icon: String {
+        switch step.kind {
+        case .userPrompt: "person.fill"
+        case .thought: "brain"
+        case .toolCall(_, _, _, let isError): isError ? "xmark.octagon" : "wrench.and.screwdriver"
+        case .handoff: "hand.raised"
+        case .providerSwitch: "arrow.triangle.swap"
+        case .notice: "info.circle"
+        case .error: "exclamationmark.triangle"
+        case .answer: "sparkle"
+        }
+    }
+
+    private var tint: Color {
+        switch step.kind {
+        case .error: .red
+        case .toolCall(_, _, _, true): .red
+        case .handoff: .orange
+        case .answer: .accentColor
+        default: .secondary
+        }
+    }
+}
