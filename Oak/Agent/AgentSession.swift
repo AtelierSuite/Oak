@@ -80,17 +80,20 @@ final class AgentSession {
     var isRunning: Bool { task != nil }
 
     init(registry: ToolRegistry? = nil) {
-        self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all() + [HandoffTools.requestUserAction, SecretTools.requestSecret])
+        self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all() + [HandoffTools.requestUserAction, SecretTools.requestSecret, SkillTools.loadSkill])
     }
 
     // MARK: Lifecycle
 
     func start(prompt: String) {
-        start(prompt: prompt, forceClaude: nil)
+        start(prompt: prompt, skill: nil, forceClaude: nil)
     }
 
+    /// The skill the current task runs (`/name`); its `allowed-domains` scope navigation (#15).
+    private(set) var activeSkill: Skill?
+
     /// Starts a task. `forceClaude` runs it on Claude (`/claude`, or a skill with `model: claude`).
-    func start(prompt: String, forceClaude: ModelRouter.Reason?) {
+    func start(prompt: String, skill: Skill? = nil, forceClaude: ModelRouter.Reason?) {
         var prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         var forceClaude = forceClaude
         if prompt.hasPrefix("/claude ") {
@@ -99,10 +102,11 @@ final class AgentSession {
         }
         guard !prompt.isEmpty, !isRunning else { return }
         forceClaudeReason = forceClaude
+        activeSkill = skill
         escalationRequested = false
         escalationOutcome = nil
         transcript.clear()
-        transcript.append(.userPrompt(prompt))
+        transcript.append(.userPrompt(skill.map { "/\($0.name)" + (prompt.contains("Arguments: ") ? " " + (prompt.components(separatedBy: "Arguments: ").last ?? "") : "") } ?? prompt))
         finalAnswer = nil
         usage = TokenUsage()
         stepCount = 0

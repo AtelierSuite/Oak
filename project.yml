@@ -28,6 +28,7 @@ targets:
         PRODUCT_NAME: Oak
         CODE_SIGN_IDENTITY: "-" # ad-hoc for development; TODO: real team/identity for release
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Oak
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
