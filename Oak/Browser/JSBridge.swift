@@ -87,7 +87,7 @@ final class JSBridge {
     /// Calls `window.__oak.<function>(...args)` with positional arguments.
     func callHelper(_ function: String, _ arguments: [JSONValue] = [],
                     timeout: Double = JSBridge.defaultTimeout) async throws -> JSONValue {
-        try await evaluate("return window.__oak[fn].apply(null, args);",
+        try await evaluate("if (!window.__oak) { throw new Error('No page is loaded yet (navigate first)'); } return window.__oak[fn].apply(null, args);",
                            args: ["fn": .string(function), "args": .array(arguments)],
                            timeout: timeout)
     }

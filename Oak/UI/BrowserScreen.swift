@@ -41,6 +41,7 @@ struct BrowserScreen: View {
             MenuSheet()
                 .environment(app)
         }
+        .modifier(AgentPromptSheets())
         .onExitCommandIfAvailable { if app.session.isRunning { app.session.stop() } }
         .task {
             if app.browser.url == nil { app.browser.loadWelcomePage() }

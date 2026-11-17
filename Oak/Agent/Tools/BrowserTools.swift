@@ -1,0 +1,255 @@
+import Foundation
+
+/// The browser tools (#4, #5, #7). Every tool returns compact text; page-acting tools append
+/// the action diff from #5, and page-derived text is wrapped in `<page_content>` (#15).
+@MainActor
+enum BrowserTools {
+    static let readTextDefault = 4000
+    static let readTextMax = 12000
+
+    static func all() -> [any AgentTool] {
+        [navigate, goBack, goForward, reload, snapshot, screenshot, readText,
+         click, type, pressKey, scroll, hover, selectOption, evalJS, waitFor, dialog]
+    }
+
+    // MARK: Helpers
+
+    private static func browser(_ c: ToolContext) throws -> BrowserEngine {
+        guard let b = c.app?.browser else { throw InputError.failed("The browser is not available") }
+        return b
+    }
+
+    private static let targetProps: [JSONSchema.Property] = [
+        .init("ref", .string(description: "Element ref from the latest snapshot, e.g. e12"), required: false),
+        .init("x", .number(description: "X in screenshot pixels (if no ref)"), required: false),
+        .init("y", .number(description: "Y in screenshot pixels (if no ref)"), required: false),
+    ]
+
+    /// Reads `ref` or `x,y`. Coordinates are in the pixel space of the most recent screenshot
+    /// and are converted to CSS px with its scale factor (#4).
+    static func target(_ input: JSONValue, _ b: BrowserEngine, required: Bool = true) throws -> Target? {
+        if let ref = input.string("ref"), !ref.isEmpty { return .ref(ref) }
+        if let x = input.double("x"), let y = input.double("y") {
+            let scale = b.observer.lastScreenshot?.cssPerPixel ?? 1
+            return .point(x: x * scale, y: y * scale)
+        }
+        if required { throw InputError.failed("Pass a ref (from snapshot) or x and y (from screenshot)") }
+        return nil
+    }
+
+    private static func report(_ r: ActionReport) -> ToolResult { .text(r.text) }
+
+    // MARK: Navigation
+
+    static let navigate = ClosureTool(ToolSpec(
+        name: "navigate",
+        description: "Load a URL in the browser. Adds https:// when there is no scheme.",
+        inputSchema: .object(properties: [.init("url", .string(description: "URL or domain"))]),
+        requiresPageLock: true)) { input, c in
+        let b = try browser(c)
+        let before = b.url?.absoluteString
+        do {
+            let url = try await b.navigate(to: try input.requiredString("url"))
+            return .text("Loaded \(url.absoluteString)\nTitle: \(b.title)" + (before == url.absoluteString ? "\n(Same URL as before.)" : ""))
+        } catch BrowserError.navigationTimeout(let u) {
+            return .text("Still loading \(u.absoluteString) after 15s; take a snapshot to see what is there.")
+        }
+    }
+
+    static let goBack = ClosureTool(ToolSpec(name: "go_back", description: "Go back in history.", requiresPageLock: true)) { _, c in
+        let b = try browser(c)
+        guard b.canGoBack else { return .error("There is no previous page") }
+        await b.goBack()
+        return .text("Now at \(b.url?.absoluteString ?? "")\nTitle: \(b.title)")
+    }
+
+    static let goForward = ClosureTool(ToolSpec(name: "go_forward", description: "Go forward in history.", requiresPageLock: true)) { _, c in
+        let b = try browser(c)
+        guard b.canGoForward else { return .error("There is no next page") }
+        await b.goForward()
+        return .text("Now at \(b.url?.absoluteString ?? "")\nTitle: \(b.title)")
+    }
+
+    static let reload = ClosureTool(ToolSpec(name: "reload", description: "Reload the page.", requiresPageLock: true)) { _, c in
+        let b = try browser(c)
+        await b.reload()
+        return .text("Reloaded \(b.url?.absoluteString ?? "")")
+    }
+
+    // MARK: Observation
+
+    static let snapshot = ClosureTool(ToolSpec(
+        name: "snapshot",
+        description: "List the page's interactive elements and headings with refs (e.g. [e12] button \"Sign in\"). Use refs with click/type. compact = viewport only; full = whole page.",
+        inputSchema: .object(properties: [
+            .init("mode", .string(description: "compact (viewport) or full (whole page)", enumValues: ["compact", "full"]), required: false),
+        ]),
+        requiresPageLock: false)) { input, c in
+        let b = try browser(c)
+        let defaultMode: PageSnapshot.Mode = c.app?.session.activeCapabilities?.prefersCompactSnapshots == true ? .compact : .full
+        let mode = input.string("mode").flatMap(PageSnapshot.Mode.init(rawValue:)) ?? defaultMode
+        let snap = try await b.observer.snapshot(mode: mode)
+        return .text(pageContent(snap.text, source: snap.url))
+    }
+
+    static let screenshot = ClosureTool(ToolSpec(
+        name: "screenshot",
+        description: "Take a screenshot of the visible viewport. Use only when layout or visuals matter; prefer snapshot.",
+        requiresPageLock: false)) { _, c in
+        let b = try browser(c)
+        let shot = try await b.observer.screenshot()
+        return ToolResult(callID: "", content: [
+            .image(shot.png),
+            .text("Screenshot \(Int(shot.pixelSize.width))x\(Int(shot.pixelSize.height)) px of \(b.url?.absoluteString ?? ""). Coordinates for click/hover are in these pixels."),
+        ])
+    }
+
+    static let readText = ClosureTool(ToolSpec(
+        name: "read_text",
+        description: "Read the visible text of the page (main content) or of one element.",
+        inputSchema: .object(properties: [
+            .init("ref", .string(description: "Element ref; omit for the page"), required: false),
+            .init("max_chars", .integer(description: "Maximum characters (default 4000)", minimum: 100, maximum: readTextMax), required: false),
+        ]),
+        requiresPageLock: false)) { input, c in
+        let b = try browser(c)
+        let maxChars = min(input.int("max_chars") ?? readTextDefault, readTextMax)
+        let r = try await b.observer.readText(ref: input.string("ref"), maxChars: maxChars)
+        let text = r.text + (r.truncated ? "\n…[truncated; pass a larger max_chars or a ref]" : "")
+        return .text(pageContent(text, source: b.url?.absoluteString ?? ""))
+    }
+
+    // MARK: Input
+
+    static let click = ClosureTool(ToolSpec(
+        name: "click",
+        description: "Click an element by ref, or a point in screenshot pixels.",
+        inputSchema: .object(properties: targetProps + [
+            .init("button", .string(description: nil, enumValues: ["left", "right", "middle"]), required: false),
+            .init("click_count", .integer(description: "2 for a double click", minimum: 1, maximum: 3), required: false),
+        ]),
+        requiresPageLock: true)) { input, c in
+        let b = try browser(c)
+        let t = try target(input, b)!
+        let button = input.string("button").flatMap(MouseButton.init(rawValue:)) ?? .left
+        return report(try await b.input.click(t, button: button, clickCount: input.int("click_count") ?? 1))
+    }
+
+    static let type = ClosureTool(ToolSpec(
+        name: "type",
+        description: "Type text into an input (by ref or point), or into the focused element. Never use for passwords or codes; use request_secret.",
+        inputSchema: .object(properties: targetProps + [
+            .init("text", .string()),
+            .init("clear_first", .boolean(description: "Replace existing text (default true)"), required: false),
+        ]),
+        requiresPageLock: true)) { input, c in
+        let b = try browser(c)
+        let t = try target(input, b, required: false)
+        return report(try await b.input.type(try input.requiredString("text"), into: t, clearFirst: input.bool("clear_first") ?? true))
+    }
+
+    static let pressKey = ClosureTool(ToolSpec(
+        name: "press_key",
+        description: "Press a key or combination in the focused element: Enter, Tab, Escape, Backspace, ArrowDown, Shift+Tab, Cmd+A…",
+        inputSchema: .object(properties: [.init("keys", .string(description: "e.g. Enter or Cmd+A"))]),
+        requiresPageLock: true)) { input, c in
+        let b = try browser(c)
+        let keys = try input.requiredString("keys")
+        guard let combo = KeyCombo(parsing: keys) else { throw InputError.failed("Unknown key combination '\(keys)'") }
+        return report(try await b.input.press(combo))
+    }
+
+    static let scroll = ClosureTool(ToolSpec(
+        name: "scroll",
+        description: "Scroll the page, or the scrollable area containing an element, by dx/dy CSS pixels (positive dy scrolls down).",
+        inputSchema: .object(properties: targetProps + [
+            .init("dx", .number(), required: false),
+            .init("dy", .number(description: "e.g. 600 to scroll down about one screen"), required: false),
+        ]),
+        requiresPageLock: true)) { input, c in
+        let b = try browser(c)
+        let t = try target(input, b, required: false)
+        return report(try await b.input.scroll(t, dx: input.double("dx") ?? 0, dy: input.double("dy") ?? 600))
+    }
+
+    static let hover = ClosureTool(ToolSpec(
+        name: "hover",
+        description: "Move the pointer over an element (opens hover menus).",
+        inputSchema: .object(properties: targetProps),
+        requiresPageLock: true)) { input, c in
+        let b = try browser(c)
+        return report(try await b.input.hover(try target(input, b)!))
+    }
+
+    static let selectOption = ClosureTool(ToolSpec(
+        name: "select_option",
+        description: "Choose an option in a <select> by its value or visible label.",
+        inputSchema: .object(properties: [.init("ref", .string()), .init("option", .string())]),
+        requiresPageLock: true)) { input, c in
+        let b = try browser(c)
+        return report(try await b.input.select(.ref(try input.requiredString("ref")), option: try input.requiredString("option")))
+    }
+
+    // MARK: JS, waiting, dialogs
+
+    static let evalJS = ClosureTool(ToolSpec(
+        name: "eval_js",
+        description: "Run JavaScript as the body of an async function in an isolated world (shares the DOM, not page globals). `args` become local variables. Return a JSON-serializable value. Prefer the action tools for interaction.",
+        inputSchema: .object(properties: [
+            .init("script", .string(description: "Function body, e.g. return document.title;")),
+            .init("args", .string(description: "Optional JSON object whose keys become local variables, e.g. {\"q\": \"shoes\"}"), required: false),
+        ]),
+        requiresPageLock: true)) { input, c in
+        let b = try browser(c)
+        var args: [String: JSONValue] = [:]
+        if let raw = input.string("args"), !raw.isEmpty {
+            guard let parsed = (try? JSONValue.parse(raw))?.objectValue else {
+                throw InputError.failed("args must be a JSON object")
+            }
+            args = parsed
+        }
+        // Reserved names used by the bridge.
+        args["fn"] = nil
+        let value = try await b.bridge.evaluate(try input.requiredString("script"), args: args)
+        return .text(pageContent(JSBridge.truncatedJSON(value), source: b.url?.absoluteString ?? ""))
+    }
+
+    static let waitFor = ClosureTool(ToolSpec(
+        name: "wait_for",
+        description: "Wait until a condition holds (checked on navigation and every 500 ms).",
+        inputSchema: .object(properties: [
+            .init("condition", WaitCondition.schema),
+            .init("timeout_s", .integer(minimum: 1, maximum: 60), required: false),
+        ]),
+        requiresPageLock: false)) { input, c in
+        let b = try browser(c)
+        let conditions = WaitCondition.parse(input["condition"])
+        guard !conditions.isEmpty else { throw InputError.failed("Give at least one condition") }
+        let timeout = Double(min(input.int("timeout_s") ?? 10, 60))
+        switch await b.waitFor(conditions, timeout: timeout) {
+        case .matched(let cond): return .text("Condition met: \(cond.summary)\nURL: \(b.url?.absoluteString ?? "")")
+        case .timedOut: return .error("Timed out after \(Int(timeout))s waiting for \(conditions.map(\.summary).joined(separator: " or "))")
+        }
+    }
+
+    static let dialog = ClosureTool(ToolSpec(
+        name: "dialog",
+        description: "Answer the pending JavaScript dialog (alert/confirm/prompt).",
+        inputSchema: .object(properties: [
+            .init("action", .string(description: nil, enumValues: ["accept", "dismiss"])),
+            .init("text", .string(description: "Text for a prompt dialog"), required: false),
+        ]),
+        requiresPageLock: true)) { input, c in
+        try await answerDialog(input, c)
+    }
+
+    private static func answerDialog(_ input: JSONValue, _ c: ToolContext) async throws -> ToolResult {
+        let b = try browser(c)
+        guard let d = b.pendingDialog else { return .error("There is no pending dialog") }
+        let action = input.string("action") ?? "dismiss"
+        try b.resolveDialog(accept: action == "accept", text: input.string("text"))
+        try? await Task.sleep(for: .milliseconds(300))
+        let url = b.url?.absoluteString ?? ""
+        return .text("Answered \(d.kind.rawValue) dialog (\(action)). URL: \(url)")
+    }
+}

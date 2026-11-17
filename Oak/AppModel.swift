@@ -31,6 +31,16 @@ final class AppModel {
         arbiter.attach(browser)
     }
 
+    /// Picks the model provider for a task. Replaced by `ModelRouter` (#9); tests inject mocks.
+    @ObservationIgnored var providerResolver: (@MainActor () async -> (any AgentModelProvider)?)?
+
+    func resolveProvider() async -> (any AgentModelProvider)? {
+        await providerResolver?()
+    }
+
+    /// The system prompt for the current task.
+    var systemPrompt: String { SystemPrompt.text }
+
     func focusPrompt(prefill: String? = nil) {
         if let prefill { promptText = prefill }
         promptFocusRequest += 1

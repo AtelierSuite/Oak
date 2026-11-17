@@ -1,7 +1,16 @@
 import Foundation
 import Observation
 
-/// The provider-agnostic agent loop (#7). This is a stub that drives the UI until #7 lands.
+/// The provider-agnostic agent loop (#7).
+///
+/// ```
+/// start(prompt) → ControlArbiter → .agent
+/// loop: provider.respond(conversation, tools, system) → stream text/progress
+///       → run tool calls (read-only ones concurrently, page-acting ones in order)
+///       → all results → Redactor → ONE user turn
+///       stop on end_turn | Stop | budget (then one summary turn without tools) | error
+/// end → ControlArbiter → .user; final answer card
+/// ```
 @MainActor
 @Observable
 final class AgentSession {
@@ -10,6 +19,24 @@ final class AgentSession {
         case working
         case waitingForUser
         case error(String)
+    }
+
+    struct UserQuestion: Identifiable, Equatable {
+        let id = UUID()
+        let question: String
+        let choices: [String]
+    }
+
+    struct ActionConfirmation: Identifiable, Equatable {
+        let id = UUID()
+        let summary: String
+        let host: String
+    }
+
+    /// The outcome of one model turn.
+    struct Turn {
+        var message: AgentMessage
+        var stopReason: StopReason
     }
 
     weak var app: AppModel?
@@ -21,17 +48,38 @@ final class AgentSession {
     var finalAnswer: String?
     let transcript = Transcript()
     private(set) var activeProvider: ProviderID?
+    private(set) var activeCapabilities: ProviderCapabilities?
+    private(set) var usage = TokenUsage()
+    private(set) var stepCount = 0
 
-    private var task: Task<Void, Never>?
+    /// The question or confirmation the UI should show (ask_user / confirm_action).
+    private(set) var pendingQuestion: UserQuestion?
+    private(set) var pendingConfirmation: ActionConfirmation?
+    /// The step at which the user last approved a confirm_action (#15 click backstop).
+    private(set) var lastApprovedConfirmationStep: Int?
 
-    var isRunning: Bool {
-        switch phase {
-        case .working, .waitingForUser: true
-        default: false
-        }
+    /// The conversation of the current/last task (provider-neutral).
+    private(set) var conversation = AgentConversation()
+
+    // Configuration
+    @ObservationIgnored var maxSteps = 40
+    @ObservationIgnored var maxDuration: Duration = .seconds(600)
+    @ObservationIgnored let registry: ToolRegistry
+    @ObservationIgnored let redactor = Redactor()
+    @ObservationIgnored var hygiene = ContextHygiene()
+
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var questionContinuation: CheckedContinuation<String?, Never>?
+    @ObservationIgnored private var confirmationContinuation: CheckedContinuation<Bool, Never>?
+    @ObservationIgnored private var toolNames: [String: String] = [:]
+
+    var isRunning: Bool { task != nil }
+
+    init(registry: ToolRegistry? = nil) {
+        self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all())
     }
 
-    init() {}
+    // MARK: Lifecycle
 
     func start(prompt: String) {
         let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -39,34 +87,320 @@ final class AgentSession {
         transcript.clear()
         transcript.append(.userPrompt(prompt))
         finalAnswer = nil
+        usage = TokenUsage()
+        stepCount = 0
+        lastApprovedConfirmationStep = nil
+        toolNames = [:]
+        conversation = AgentConversation()
+        conversation.appendUser(prompt)
         phase = .working
         statusText = "Thinking…"
-        app?.arbiter.beginTask()
+        if let app {
+            maxSteps = app.settings.maxSteps
+            maxDuration = .seconds(app.settings.maxDurationMinutes * 60)
+            app.browser.resetVisitedHosts()
+            app.arbiter.beginTask()
+        }
         task = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            guard let self, !Task.isCancelled else { return }
-            let answer = "The agent isn't connected yet. You asked: **\(prompt)**"
-            self.transcript.append(.answer(answer))
-            self.finish(answer: answer)
+            await self?.run()
         }
     }
 
+    /// Stops the task from any state and returns control to the user.
     func stop() {
+        guard isRunning else { return }
         task?.cancel()
         task = nil
-        if isRunning {
-            transcript.append(.notice("Stopped by the user."))
-        }
+        answerPendingPrompts()
+        transcript.append(.notice("Stopped by the user."))
         phase = .idle
         statusText = "Stopped"
         app?.arbiter.endTask()
     }
 
-    private func finish(answer: String?) {
+    /// Waits for the running task to finish (tests).
+    func waitUntilFinished() async {
+        while let t = task {
+            await t.value
+            if task == t { break }
+        }
+    }
+
+    // MARK: Loop
+
+    private func run() async {
+        guard let app else { return finish(error: "The app is not ready.") }
+        guard let provider = await app.resolveProvider() else {
+            return finish(error: "No model is available. Turn on Apple Intelligence or add a Claude API key in Settings.")
+        }
+        activeProvider = provider.id
+        activeCapabilities = provider.capabilities
+        let started = ContinuousClock.now
+        let tools = registry.specs(for: provider.capabilities)
+
+        while !Task.isCancelled {
+            if stepCount >= maxSteps || ContinuousClock.now - started > maxDuration {
+                await summarizeAfterBudget(provider)
+                return
+            }
+            stepCount += 1
+            hygiene.apply(to: &conversation, toolNames: toolNames)
+
+            let turn: Turn
+            do {
+                turn = try await runTurn(provider, tools: tools)
+            } catch is CancellationError {
+                return
+            } catch {
+                if Task.isCancelled { return }
+                return finish(error: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+            }
+            if Task.isCancelled { return }
+            conversation.append(turn.message)
+
+            let calls = turn.message.toolCalls
+            if !calls.isEmpty {
+                let results = await runTools(calls)
+                if Task.isCancelled { return }
+                conversation.append(AgentMessage(role: .user, content: results.map(ContentBlock.toolResult)))
+                continue
+            }
+            let text = turn.message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            switch turn.stopReason {
+            case .pauseTurn:
+                continue
+            case .maxTokens:
+                return finish(answer: text + "\n\n_The model hit its output limit. Ask again to continue._")
+            case .refusal:
+                return finish(error: "The model declined to continue this task.")
+            default:
+                return finish(answer: text.isEmpty ? "Done." : text)
+            }
+        }
+    }
+
+    /// Streams one model turn into an assistant message, keeping block order.
+    private func runTurn(_ provider: any AgentModelProvider, tools: [ToolSpec]) async throws -> Turn {
+        var blocks: [ContentBlock] = []
+        var stop: StopReason = .endTurn
+        var thinking = ""
+        let system = app?.systemPrompt ?? SystemPrompt.text
+        for try await event in provider.respond(to: conversation, tools: tools, system: system) {
+            try Task.checkCancellation()
+            switch event {
+            case .textDelta(let d):
+                if case .text(let t)? = blocks.last { blocks[blocks.count - 1] = .text(t + d) } else { blocks.append(.text(d)) }
+                if case .text(let t)? = blocks.last { updateStatus(fromText: t) }
+            case .thinkingSummary(let s):
+                thinking += s
+                if app?.settings.showThinkingSummaries ?? true { updateStatus(fromText: thinking) }
+            case .toolCall(let call):
+                blocks.append(.toolCall(call))
+            case .opaque(let block):
+                blocks.append(.opaque(block))
+            case .usage(let u):
+                usage = usage + u
+            case .turnEnded(let reason):
+                stop = reason
+            }
+        }
+        let trimmedThinking = thinking.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedThinking.isEmpty {
+            transcript.append(.thought(redactor.redact(trimmedThinking)), provider: provider.id)
+        }
+        let text = blocks.compactMap { if case .text(let t) = $0 { t } else { nil } }.joined()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty, blocks.contains(where: { if case .toolCall = $0 { true } else { false } }) {
+            transcript.append(.thought(redactor.redact(text)), provider: provider.id)
+        }
+        return Turn(message: AgentMessage(role: .assistant, content: blocks), stopReason: stop)
+    }
+
+    /// Runs a turn's tool calls: consecutive read-only calls concurrently, page-acting calls in
+    /// order. Returns all results, redacted, in call order.
+    private func runTools(_ calls: [ToolCall]) async -> [ToolResult] {
+        var results: [ToolResult] = []
+        var index = 0
+        while index < calls.count {
+            var batch = [calls[index]]
+            if registry.tool(named: calls[index].name)?.runsConcurrently == true {
+                while index + batch.count < calls.count,
+                      registry.tool(named: calls[index + batch.count].name)?.runsConcurrently == true {
+                    batch.append(calls[index + batch.count])
+                }
+            }
+            index += batch.count
+            if batch.count == 1 {
+                results.append(await runOne(batch[0]))
+            } else {
+                let rows = batch.map { beginStep($0) }
+                // Read-only tools interleave on the main actor while they await the page.
+                let registry = self.registry
+                let app = self.app
+                let tasks = batch.map { call in Task { @MainActor in await registry.run(call, app: app) } }
+                var out: [ToolResult] = []
+                await withTaskCancellationHandler {
+                    for t in tasks { out.append(await t.value) }
+                } onCancel: {
+                    for t in tasks { t.cancel() }
+                }
+                for (i, r) in out.enumerated() {
+                    let redacted = redactor.redact(r)
+                    endStep(rows[i], redacted)
+                    results.append(redacted)
+                }
+            }
+            if Task.isCancelled { break }
+        }
+        return results
+    }
+
+    private func runOne(_ call: ToolCall) async -> ToolResult {
+        let row = beginStep(call)
+        let result = redactor.redact(await registry.run(call, app: app))
+        endStep(row, result)
+        return result
+    }
+
+    private func beginStep(_ call: ToolCall) -> Int {
+        toolNames[call.id] = call.name
+        statusText = Self.progressText(for: call)
+        let input = JSBridge.truncate(redactor.redact(call.input).jsonString, limit: 240)
+        transcript.append(.toolCall(name: call.name, input: input == "{}" ? "" : input, result: "…", isError: false),
+                          provider: activeProvider)
+        return transcript.steps.count - 1
+    }
+
+    private func endStep(_ row: Int, _ result: ToolResult) {
+        let hasImage = result.content.contains { if case .image = $0 { true } else { false } }
+        let text = (hasImage ? "[image] " : "") + result.joinedText
+        let summary = JSBridge.truncate(Self.stripPageWrapper(text).replacingOccurrences(of: "\n", with: " · "), limit: 200)
+        transcript.completeToolCall(index: row, result: summary, isError: result.isError)
+    }
+
+    /// One extra turn with tools disabled, asking for a summary of progress (#7 budgets).
+    private func summarizeAfterBudget(_ provider: any AgentModelProvider) async {
+        transcript.append(.notice("Step or time budget reached; asking for a summary."))
+        conversation.append(AgentMessage(role: .system, content: [.text(
+            "The step or time budget for this task is exhausted. Do not call any tools. Summarize what you did, what you found, and what is left for the user to do.")]))
+        do {
+            var parts: [String] = []
+            for try await event in provider.respond(to: conversation, tools: [], system: app?.systemPrompt ?? SystemPrompt.text) {
+                if case .textDelta(let d) = event { parts.append(d) }
+            }
+            let text = parts.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            finish(answer: text.isEmpty ? "I ran out of steps before finishing." : text)
+        } catch {
+            finish(answer: "I ran out of steps before finishing, and couldn't summarize: \(error.localizedDescription)")
+        }
+    }
+
+    private func finish(answer: String) {
+        let answer = redactor.redact(answer)
+        transcript.append(.answer(answer), provider: activeProvider)
         finalAnswer = answer
         phase = .idle
-        statusText = answer == nil ? "" : "Done"
+        statusText = "Done"
+        end()
+    }
+
+    private func finish(error message: String) {
+        let message = redactor.redact(message)
+        transcript.append(.error(message), provider: activeProvider)
+        finalAnswer = "⚠️ " + message
+        phase = .error(message)
+        statusText = message
+        end()
+    }
+
+    private func end() {
         task = nil
+        answerPendingPrompts()
         app?.arbiter.endTask()
+    }
+
+    // MARK: Status text
+
+    private func updateStatus(fromText text: String) {
+        let line = text.split(whereSeparator: \.isNewline).last.map(String.init)?
+            .trimmingCharacters(in: .whitespaces) ?? ""
+        if !line.isEmpty { statusText = JSBridge.truncate(line, limit: 90) }
+    }
+
+    static func progressText(for call: ToolCall) -> String {
+        switch call.name {
+        case "navigate": "Opening \(URL(string: call.input.string("url") ?? "")?.host() ?? call.input.string("url") ?? "page")…"
+        case "snapshot": "Looking at the page…"
+        case "screenshot": "Taking a screenshot…"
+        case "read_text": "Reading…"
+        case "click": "Clicking…"
+        case "type": "Typing…"
+        case "press_key": "Pressing \(call.input.string("keys") ?? "a key")…"
+        case "scroll": "Scrolling…"
+        case "wait_for": "Waiting for the page…"
+        case "request_user_action", "request_secret": "Waiting for you…"
+        case "confirm_action", "ask_user": "Waiting for your answer…"
+        default: "Working…"
+        }
+    }
+
+    static func stripPageWrapper(_ s: String) -> String {
+        guard s.hasPrefix("<page_content") else { return s }
+        var lines = s.split(separator: "\n", omittingEmptySubsequences: false)
+        if !lines.isEmpty { lines.removeFirst() }
+        if lines.last == "</page_content>" { lines.removeLast() }
+        return lines.joined(separator: "\n")
+    }
+
+    // MARK: Asking the user
+
+    func ask(_ question: String, choices: [String]) async -> String? {
+        await withCheckedContinuation { c in
+            questionContinuation?.resume(returning: nil)
+            questionContinuation = c
+            pendingQuestion = UserQuestion(question: question, choices: choices)
+            phase = .waitingForUser
+        }
+    }
+
+    func answerQuestion(_ answer: String?) {
+        pendingQuestion = nil
+        if isRunning { phase = .working }
+        questionContinuation?.resume(returning: answer)
+        questionContinuation = nil
+    }
+
+    func confirm(_ summary: String) async -> Bool {
+        let host = app?.browser.url?.host() ?? ""
+        return await withCheckedContinuation { c in
+            confirmationContinuation?.resume(returning: false)
+            confirmationContinuation = c
+            pendingConfirmation = ActionConfirmation(summary: summary, host: host)
+            phase = .waitingForUser
+        }
+    }
+
+    func answerConfirmation(_ approved: Bool) {
+        pendingConfirmation = nil
+        if isRunning { phase = .working }
+        if approved { lastApprovedConfirmationStep = stepCount }
+        transcript.append(.notice(approved ? "You approved the action." : "You declined the action."))
+        confirmationContinuation?.resume(returning: approved)
+        confirmationContinuation = nil
+    }
+
+    /// The phase while a handoff is in progress (#10).
+    func setWaitingForUser(_ waiting: Bool) {
+        guard isRunning else { return }
+        phase = waiting ? .waitingForUser : .working
+    }
+
+    private func answerPendingPrompts() {
+        if questionContinuation != nil { answerQuestion(nil) }
+        if confirmationContinuation != nil {
+            pendingConfirmation = nil
+            confirmationContinuation?.resume(returning: false)
+            confirmationContinuation = nil
+        }
     }
 }
