@@ -1,0 +1,7 @@
+<!doctype html><html><head><title>Product</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:16px 16px 80px;color:#222}
+nav a{margin-right:12px} button,input,select{font-size:16px;margin:4px 0;padding:6px}
+.card{border:1px solid #ddd;border-radius:10px;padding:12px;margin:10px 0}
+</style></head><body><div id="root"></div><script>const P={'blue-mug':{name:'Blue Mug',price:'$12.00'},'red-mug':{name:'Red Mug',price:'$11.00'},'green-teapot':{name:'Green Teapot',price:'$34.50'},'white-plate':{name:'White Plate',price:'$8.25'},'blue-bowl':{name:'Blue Bowl',price:'$9.75'}};const id=new URLSearchParams(location.search).get('id');const p=P[id];document.title=p.name;
+document.getElementById('root').innerHTML='<h1>'+p.name+'</h1><p class="price">'+p.price+'</p><label for="qty">Quantity</label><select id="qty"><option>1</option><option>2</option><option>3</option></select><button id="add">Add to cart</button><p id="status"></p><a href="cart">Go to cart</a>';
+document.getElementById('add').onclick=()=>{const c=JSON.parse(localStorage.getItem('cart')||'{}');c[id]=(c[id]||0)+Number(document.getElementById('qty').value);localStorage.setItem('cart',JSON.stringify(c));document.getElementById('status').textContent='Added to cart'};</script></body></html>

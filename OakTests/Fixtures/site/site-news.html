@@ -1,0 +1,7 @@
+<!doctype html><html><head><title>Newsletter</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:16px 16px 80px;color:#222}
+nav a{margin-right:12px} button,input,select{font-size:16px;margin:4px 0;padding:6px}
+.card{border:1px solid #ddd;border-radius:10px;padding:12px;margin:10px 0}
+</style></head><body><h1>Daily Pottery News</h1><p>Get the newsletter.</p><label for="em">Email</label><input id="em" type="email"><button id="sub">Subscribe</button><p id="s"></p>
+<div id="cookies" style="position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:flex-end"><div style="background:#fff;padding:20px;width:100%">We use cookies. <button id="accept">Accept all</button></div></div>
+<script>document.getElementById('accept').onclick=()=>document.getElementById('cookies').remove();document.getElementById('sub').onclick=()=>{const v=document.getElementById('em').value;if(v.includes('@')){window.subscribed=v;document.getElementById('s').textContent='Subscribed '+v}else{document.getElementById('s').textContent='Enter an email'}};</script></body></html>

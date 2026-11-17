@@ -1,0 +1,11 @@
+<!doctype html><html><head><title>Tasks</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:16px 16px 80px;color:#222}
+nav a{margin-right:12px} button,input,select{font-size:16px;margin:4px 0;padding:6px}
+.card{border:1px solid #ddd;border-radius:10px;padding:12px;margin:10px 0}
+</style></head><body><div id="app"></div><script>const S={tasks:JSON.parse(localStorage.getItem('tasks')||'[]'),dark:localStorage.getItem('dark')==='1'};
+function save(){localStorage.setItem('tasks',JSON.stringify(S.tasks));localStorage.setItem('dark',S.dark?'1':'0')}
+function go(path){history.pushState({},'',path);render()} window.onpopstate=render;
+function render(){const app=document.getElementById('app');document.body.style.background=S.dark?'#222':'#fff';document.body.style.color=S.dark?'#eee':'#222';const settings=location.hash==='#/settings';
+app.innerHTML='<nav><a href="#/" id="nl">Tasks</a><a href="#/settings" id="ns">Settings</a></nav>'+(settings?'<h1>Settings</h1><label><input type="checkbox" id="dk" '+(S.dark?'checked':'')+'> Dark mode</label>':'<h1>Tasks</h1><input id="nt" placeholder="New task"><button id="ad">Add</button><ul>'+S.tasks.map((t,i)=>'<li><label><input type="checkbox" data-i="'+i+'" '+(t.done?'checked':'')+'> '+t.title+'</label></li>').join('')+'</ul>');
+if(settings){document.getElementById('dk').onchange=e=>{S.dark=e.target.checked;save();render()}}else{document.getElementById('ad').onclick=()=>{const v=document.getElementById('nt').value.trim();if(v){S.tasks.push({title:v,done:false});save();render()}};app.querySelectorAll('input[data-i]').forEach(c=>c.onchange=e=>{S.tasks[e.target.dataset.i].done=e.target.checked;save();render()})}}
+window.onhashchange=render;render();</script></body></html>

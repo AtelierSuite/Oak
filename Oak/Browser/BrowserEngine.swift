@@ -94,9 +94,10 @@ final class BrowserEngine: NSObject {
 
     static let welcomeURL = URL(string: "about:blank")!
 
-    init(dataStore: WKWebsiteDataStore = .default()) {
+    init(dataStore: WKWebsiteDataStore = .default(), schemeHandlers: [String: any WKURLSchemeHandler] = [:]) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore
+        for (scheme, handler) in schemeHandlers { configuration.setURLSchemeHandler(handler, forURLScheme: scheme) }
         configuration.applicationNameForUserAgent = "Oak/1.0"
         configuration.userContentController.addUserScript(JSBridge.helpersScript)
         #if os(iOS)

@@ -1,0 +1,6 @@
+<!doctype html><html><head><title>Catalog</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:16px 16px 80px;color:#222}
+nav a{margin-right:12px} button,input,select{font-size:16px;margin:4px 0;padding:6px}
+.card{border:1px solid #ddd;border-radius:10px;padding:12px;margin:10px 0}
+</style></head><body><h1>Catalog</h1><ul id="l"></ul><a id="nextp" href="list?page=2">Next page</a><script>const pg=Number(new URLSearchParams(location.search).get('page')||1);const names=['First','Second','Third','Fourth','Fifth','Sixth','Seventh','Eighth','Ninth','Tenth'];
+const items=names.slice((pg-1)*5,pg*5);for(const n of items){const li=document.createElement('li');li.innerHTML='<a href="item?n='+n+'">'+n+' item</a>';document.getElementById('l').append(li)} if(pg>=2)document.getElementById('nextp').remove();</script></body></html>

@@ -40,6 +40,12 @@ enum TestBrowser {
     /// A BrowserEngine with a non-persistent store, hosted in an on-screen window.
     static func make(width: CGFloat = 390, height: CGFloat = 700) -> BrowserEngine {
         let engine = BrowserEngine(dataStore: .nonPersistent())
+        host(engine, width: width, height: height)
+        return engine
+    }
+
+    /// Puts an engine's web view in an on-screen window.
+    static func host(_ engine: BrowserEngine, width: CGFloat = 390, height: CGFloat = 700) {
         let frame = CGRect(x: 0, y: 0, width: width, height: height)
         #if os(iOS)
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
@@ -59,7 +65,6 @@ enum TestBrowser {
         window.orderFront(nil)
         windows.append(window)
         #endif
-        return engine
     }
 
     static func load(_ fixture: String, width: CGFloat = 390, height: CGFloat = 700) async throws -> BrowserEngine {
