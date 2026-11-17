@@ -42,11 +42,12 @@ final class MockProvider: AgentModelProvider, Sendable {
     private let errors: [Int: ProviderError]
 
     init(name: String = "mock",
+         id: ProviderID? = nil,
          capabilities: ProviderCapabilities = ProviderCapabilities(supportsImages: true, contextTokens: 200_000, supportsEffort: false),
          availability: Availability = .available,
          errors: [Int: ProviderError] = [:],
          steps: [Step]) {
-        self.id = .mock(name)
+        self.id = id ?? .mock(name)
         self.capabilities = capabilities
         self.steps = steps
         self.availability = availability

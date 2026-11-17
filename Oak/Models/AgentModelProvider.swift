@@ -128,3 +128,20 @@ protocol AgentModelProvider: Sendable {
                  tools: [ToolSpec],
                  system: String) -> AsyncThrowingStream<ProviderEvent, Error>
 }
+
+/// Runs one tool call through the agent pipeline (registry, gating, redaction, transcript).
+typealias ToolExecutor = @Sendable (ToolCall) async throws -> ToolResult
+
+/// A provider whose framework runs the tool-calling loop itself (Foundation Models). The
+/// session passes an executor so every call still goes through `ToolRegistry` (#9).
+protocol ToolExecutingProvider: AgentModelProvider {
+    func respond(to conversation: AgentConversation, tools: [ToolSpec], system: String,
+                 executor: @escaping ToolExecutor) -> AsyncThrowingStream<ProviderEvent, Error>
+}
+
+/// Thrown by the session's executor to end a provider's internal loop early.
+nonisolated enum AgentAbort: Error, Equatable {
+    case budgetExhausted
+    case noProgress(String)
+    case escalationRequested
+}

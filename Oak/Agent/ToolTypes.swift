@@ -43,6 +43,11 @@ nonisolated struct ToolResult: Sendable, Hashable, Codable {
     var callID: String
     var content: [ToolContent]
     var isError: Bool
+    /// A page action that changed nothing (no URL or DOM change); feeds no-progress detection (#9).
+    /// Not sent to models.
+    var noEffect = false
+
+    private enum CodingKeys: String, CodingKey { case callID, content, isError }
 
     init(callID: String, content: [ToolContent], isError: Bool = false) {
         self.callID = callID

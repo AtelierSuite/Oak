@@ -37,7 +37,11 @@ enum BrowserTools {
         return nil
     }
 
-    private static func report(_ r: ActionReport) -> ToolResult { .text(r.text) }
+    private static func report(_ r: ActionReport) -> ToolResult {
+        var result = ToolResult.text(r.text)
+        result.noEffect = r.hadNoEffect
+        return result
+    }
 
     // MARK: Navigation
 

@@ -26,6 +26,14 @@ struct TranscriptPanel: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
+                if app.session.isRunning, app.session.activeProvider?.isApple == true {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Use Claude for this task", systemImage: "arrow.triangle.swap") {
+                            app.session.requestClaude()
+                        }
+                        .accessibilityIdentifier("useClaude")
+                    }
+                }
             }
         }
         #if os(iOS)
