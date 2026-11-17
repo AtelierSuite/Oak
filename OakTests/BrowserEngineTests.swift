@@ -1,0 +1,144 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import Testing
+import WebKit
+@testable import Oak
+
+@MainActor
+@Suite(.serialized)
+struct BrowserEngineTests {
+    @Test func snapshotFindsShadowDOMAndIframeElements() async throws {
+        let engine = try await TestBrowser.load("shadow-iframe")
+        // Give the srcdoc iframe a moment to load.
+        _ = await engine.waitFor([.jsTrue("document.getElementById('frame').contentDocument.querySelector('button') !== null")], timeout: 5)
+        let snap = try await engine.observer.snapshot(mode: .full)
+        let names = snap.elements.map(\.name)
+        #expect(names.contains("Shadow button"))
+        #expect(names.contains("Shadow input"))
+        #expect(names.contains("Frame button"))
+        #expect(names.contains("Frame query"))
+        #expect(names.contains("About us"))
+        #expect(!names.contains("Invisible"))
+        #expect(!snap.text.contains("secret-token"), "hidden inputs are excluded")
+        #expect(snap.text.contains(#"button "Shadow button""#))
+        #expect(snap.text.contains("Page: \"Shadow and iframe\""))
+    }
+
+    @Test func refsAreStableAcrossSnapshots() async throws {
+        let engine = try await TestBrowser.load("shadow-iframe")
+        let a = try await engine.observer.snapshot(mode: .full)
+        let b = try await engine.observer.snapshot(mode: .full)
+        #expect(!a.elements.isEmpty)
+        #expect(a.elements.map(\.ref) == b.elements.map(\.ref))
+        #expect(Set(a.elements.map(\.ref)).count == a.elements.count, "refs are unique")
+    }
+
+    @Test func passwordAndSecretValuesAreMasked() async throws {
+        let engine = try await TestBrowser.load("password")
+        for mode in PageSnapshot.Mode.allCases {
+            let snap = try await engine.observer.snapshot(mode: mode)
+            #expect(!snap.text.contains("hunter2-PASSWORD"))
+            #expect(!snap.text.contains("424242"))
+            #expect(snap.text.contains("•••"))
+            #expect(snap.text.contains("demo@example.com"), "ordinary values are shown")
+        }
+    }
+
+    @Test func pageScriptsCannotSeeOrReplaceHelpers() async throws {
+        let engine = try await TestBrowser.load("tamper")
+        let probe = try await engine.webView.callAsyncJavaScript("return String(window.__probe);", arguments: [:], in: nil, contentWorld: .page) as? String
+        #expect(probe == "undefined")
+        let snap = try await engine.observer.snapshot(mode: .full)
+        #expect(!snap.text.contains("pwned"))
+        #expect(snap.elements.contains { $0.name == "Real button" && $0.rect.width > 0 })
+        // The page world's own __oak is the fake; ours is untouched in the oak world.
+        let version = try await engine.bridge.evaluate("return window.__oak.version;")
+        #expect(version == 1)
+    }
+
+    @Test func screenshotCoordinatesMapBackToElements() async throws {
+        let engine = try await TestBrowser.load("grid", width: 390, height: 700)
+        let shot = try await engine.observer.screenshot(maxDimension: 400)
+        #expect(max(shot.pixelSize.width, shot.pixelSize.height) <= 400)
+        let snap = try await engine.observer.snapshot(mode: .full)
+        let image = try #require(Self.decode(shot.png))
+        for (name, rgb) in [("Red", (255, 0, 0)), ("Green", (0, 255, 0)), ("Blue", (0, 0, 255))] {
+            let el = try #require(snap.elements.first { $0.name == name })
+            // Centre in screenshot pixels, as a model would report it.
+            let px = CGPoint(x: el.rect.midX / shot.cssPerPixel, y: el.rect.midY / shot.cssPerPixel)
+            let pixel = Self.pixel(image, at: px)
+            #expect(abs(pixel.0 - rgb.0) < 40 && abs(pixel.1 - rgb.1) < 40 && abs(pixel.2 - rgb.2) < 40,
+                    "screenshot pixel at \(name) centre is \(pixel)")
+            let hit = try await engine.observer.element(atCSSPoint: shot.cssPoint(fromScreenshot: px))
+            #expect(hit?.ref == el.ref)
+        }
+    }
+
+    @Test func waitForConditionsAndTimeout() async throws {
+        let engine = try await TestBrowser.load("grid")
+        _ = try await engine.bridge.evaluate("""
+            setTimeout(() => { const d = document.createElement('div'); d.id = 'late'; d.textContent = 'Arrived'; document.body.appendChild(d); }, 300);
+            return true;
+            """)
+        let outcome = await engine.waitFor([.selectorExists("#late")], timeout: 5)
+        #expect(outcome == .matched(.selectorExists("#late")))
+        let text = await engine.waitFor([.textAppears("Never shows")], timeout: 0.6)
+        #expect(text == .timedOut)
+        let url = await engine.waitFor([.urlMatches("fixture\\.test")], timeout: 1)
+        #expect(url == .matched(.urlMatches("fixture\\.test")))
+    }
+
+    @Test func evaluateRunsInOakWorldWithArguments() async throws {
+        let engine = try await TestBrowser.load("grid")
+        let result = try await engine.bridge.evaluate("return {sum: a + b, s: text};", args: ["a": 2, "b": 3, "text": "x'\"); alert(1); //"])
+        #expect(result == ["sum": 5, "s": "x'\"); alert(1); //"])
+        await #expect(throws: JSBridgeError.self) {
+            _ = try await engine.bridge.evaluate("throw new Error('boom');")
+        }
+        await #expect(throws: JSBridgeError.timeout(seconds: 0.3)) {
+            _ = try await engine.bridge.evaluate("await new Promise(r => setTimeout(r, 5000)); return 1;", timeout: 0.3)
+        }
+        #expect(JSBridge.truncatedJSON(.string(String(repeating: "a", count: 30)), limit: 10).hasSuffix("characters]"))
+    }
+
+    @Test func dialogsAreRecordedForTheAgent() async throws {
+        let engine = try await TestBrowser.load("grid")
+        engine.agentHandlesDialogs = true
+        // The dialog may interrupt this very call (dialogOpened), which is expected.
+        _ = try? await engine.bridge.evaluate("setTimeout(() => { window.answer = confirm('Delete everything?'); }, 0); return 1;")
+        for _ in 0..<50 where engine.pendingDialog == nil { try await Task.sleep(for: .milliseconds(50)) }
+        let dialog = try #require(engine.pendingDialog)
+        #expect(dialog.kind == .confirm)
+        #expect(dialog.message == "Delete everything?")
+        let snap = try await engine.observer.snapshot(mode: .compact)
+        #expect(snap.text.contains("Pending dialog: confirm \"Delete everything?\""))
+        try engine.resolveDialog(accept: false)
+        let answer = try await engine.bridge.evaluate("return window.answer;")
+        #expect(answer == false)
+    }
+
+    @Test func normalizesURLs() {
+        #expect(BrowserEngine.normalizedURL("example.com")?.absoluteString == "https://example.com")
+        #expect(BrowserEngine.normalizedURL("http://a.test/x")?.absoluteString == "http://a.test/x")
+        #expect(BrowserEngine.normalizedURL("two words") == nil)
+    }
+
+    // MARK: Helpers
+
+    static func decode(_ png: Data) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(png as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, nil)
+    }
+
+    static func pixel(_ image: CGImage, at p: CGPoint) -> (Int, Int, Int) {
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        var data = [UInt8](repeating: 0, count: 4)
+        let ctx = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        // Draw so that pixel (p.x, p.y) (top-left origin) lands at (0,0).
+        ctx.draw(image, in: CGRect(x: -p.x.rounded(.down), y: -(CGFloat(image.height) - p.y.rounded(.down) - 1),
+                                   width: CGFloat(image.width), height: CGFloat(image.height)))
+        return (Int(data[0]), Int(data[1]), Int(data[2]))
+    }
+}
