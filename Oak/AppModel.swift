@@ -10,6 +10,8 @@ final class AppModel {
     let arbiter: ControlArbiter
     let skills: SkillStore
     let session: AgentSession
+    /// Picks Apple or Claude per task and handles escalation (#9).
+    var router: ModelRouter
 
     /// Text in the prompt bar.
     var promptText = ""
@@ -27,11 +29,15 @@ final class AppModel {
         self.arbiter = arbiter
         self.skills = skills
         self.session = AgentSession()
+        self.router = ModelRouter(settings: settings)
         session.app = self
+        router.askUser = { [weak session] reason, host in
+            await session?.askToEscalate(reason, host: host) ?? .cancel
+        }
         arbiter.attach(browser)
     }
 
-    /// Picks the model provider for a task. Replaced by `ModelRouter` (#9); tests inject mocks.
+    /// Overrides the router with a fixed provider (tests and fixtures).
     @ObservationIgnored var providerResolver: (@MainActor () async -> (any AgentModelProvider)?)?
 
     func resolveProvider() async -> (any AgentModelProvider)? {
