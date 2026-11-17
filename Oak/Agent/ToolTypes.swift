@@ -9,11 +9,16 @@ nonisolated struct ToolSpec: Sendable, Hashable, Codable {
     /// and they run sequentially, never concurrently.
     let requiresPageLock: Bool
 
-    init(name: String, description: String, inputSchema: JSONSchema = .empty, requiresPageLock: Bool) {
+    init(name: String, description: String, inputSchema: JSONSchema, requiresPageLock: Bool) {
         self.name = name
         self.description = description
         self.inputSchema = inputSchema
         self.requiresPageLock = requiresPageLock
+    }
+
+    /// A tool that takes no input.
+    init(name: String, description: String, requiresPageLock: Bool) {
+        self.init(name: name, description: description, inputSchema: .object(properties: []), requiresPageLock: requiresPageLock)
     }
 }
 

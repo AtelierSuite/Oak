@@ -3,14 +3,22 @@ import Observation
 import WebKit
 
 /// A JS dialog (`alert`/`confirm`/`prompt`) waiting for an answer.
-struct PendingDialog: Identifiable, Equatable {
-    enum Kind: String { case alert, confirm, prompt }
+nonisolated struct PendingDialog: Identifiable, Equatable, Sendable {
+    enum Kind: String, Sendable { case alert, confirm, prompt }
 
-    let id = UUID()
+    let id: UUID
     let kind: Kind
     let message: String
     let defaultText: String?
     let host: String
+
+    init(kind: Kind, message: String, defaultText: String?, host: String) {
+        self.id = UUID()
+        self.kind = kind
+        self.message = message
+        self.defaultText = defaultText
+        self.host = host
+    }
 
     var summary: String {
         var s = "\(kind.rawValue) \(JSONValue.string(JSBridge.truncate(message, limit: 300)).jsonString)"
@@ -174,6 +182,10 @@ final class BrowserEngine: NSObject {
     /// Adds `https://` when the input has no scheme.
     static func normalizedURL(_ input: String) -> URL? {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.lowercased().hasPrefix("data:") {
+            return URL(string: trimmed)
+                ?? trimmed.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed).flatMap(URL.init(string:))
+        }
         guard !trimmed.isEmpty, !trimmed.contains(" ") else { return nil }
         if let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
            ["http", "https", "about", "data", "oak-test", "file"].contains(scheme) {
@@ -291,7 +303,7 @@ final class BrowserEngine: NSObject {
     // MARK: Dialogs
 
     /// Answers the pending dialog. `accept` confirms (OK); `text` fills a prompt.
-    func resolveDialog(accept: Bool, text: String? = nil) throws {
+    func resolveDialog(accept: Bool, text: String?) throws {
         guard let completion = dialogCompletion else { throw BrowserError.noDialog }
         dialogCompletion = nil
         pendingDialog = nil

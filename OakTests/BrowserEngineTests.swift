@@ -113,7 +113,7 @@ struct BrowserEngineTests {
         #expect(dialog.message == "Delete everything?")
         let snap = try await engine.observer.snapshot(mode: .compact)
         #expect(snap.text.contains("Pending dialog: confirm \"Delete everything?\""))
-        try engine.resolveDialog(accept: false)
+        try engine.resolveDialog(accept: false, text: nil)
         let answer = try await engine.bridge.evaluate("return window.answer;")
         #expect(answer == false)
     }
