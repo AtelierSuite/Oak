@@ -1,0 +1,40 @@
+<!doctype html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Forms</title>
+<style>
+  #overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: flex-end; justify-content: center; }
+  #overlay[hidden] { display: none; }
+  #banner { background: white; padding: 16px; width: 100%; }
+  .spacer { height: 900px; }
+</style></head>
+<body>
+<form id="plain" onsubmit="event.preventDefault(); window.submitted = {name: this.name.value, agree: this.agree.checked};">
+  <label for="name">Name</label> <input id="name" name="name">
+  <label><input type="checkbox" name="agree" id="agree"> Agree</label>
+  <label for="color">Color</label>
+  <select id="color"><option value="r">Red</option><option value="g">Green</option><option value="b">Blue</option></select>
+  <button type="submit" id="submit">Save</button>
+</form>
+<p id="colorOut"></p>
+<div id="react-root"></div>
+<div class="spacer"></div>
+<button id="far" onclick="window.farClicked = true">Far button</button>
+<button id="covered" onclick="window.coveredClicked = true" style="margin-top:40px">Covered button</button>
+<div id="overlay" hidden><div id="banner">We use cookies. <button id="accept" onclick="document.getElementById('overlay').hidden = true">Accept cookies</button></div></div>
+<script src="vendor/react.production.min.js"></script>
+<script src="vendor/react-dom.production.min.js"></script>
+<script>
+  document.getElementById('color').addEventListener('change', e => { document.getElementById('colorOut').textContent = e.target.value; });
+  const e = React.createElement;
+  function App() {
+    const [text, setText] = React.useState('');
+    const [count, setCount] = React.useState(0);
+    return e('div', null,
+      e('label', { htmlFor: 'rinput' }, 'React field'),
+      e('input', { id: 'rinput', value: text, onChange: ev => setText(ev.target.value) }),
+      e('p', { id: 'echo' }, 'Echo: ' + text),
+      e('button', { id: 'rbtn', onClick: () => setCount(count + 1) }, 'Clicked ' + count));
+  }
+  ReactDOM.createRoot(document.getElementById('react-root')).render(e(App));
+  window.showOverlay = () => { document.getElementById('overlay').hidden = false; };
+</script>
+</body></html>

@@ -1,0 +1,311 @@
+import Foundation
+
+/// Where an input action lands.
+nonisolated enum Target: Sendable, Hashable {
+    case ref(String)
+    /// CSS px in the top-level viewport.
+    case point(x: Double, y: Double)
+
+    var jsValue: JSONValue {
+        switch self {
+        case .ref(let r): ["ref": .string(r)]
+        case .point(let x, let y): ["x": .number(x), "y": .number(y)]
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .ref(let r): r
+        case .point(let x, let y): "(\(Int(x)), \(Int(y)))"
+        }
+    }
+}
+
+nonisolated enum MouseButton: String, Sendable, CaseIterable {
+    case left, right, middle
+}
+
+/// A key with modifiers, parsed from strings like "Enter", "Shift+Tab", "Cmd+A".
+nonisolated struct KeyCombo: Sendable, Hashable {
+    var key: String
+    var ctrl = false
+    var alt = false
+    var shift = false
+    var meta = false
+
+    static let namedKeys: [String: String] = [
+        "enter": "Enter", "return": "Enter", "tab": "Tab", "escape": "Escape", "esc": "Escape",
+        "backspace": "Backspace", "delete": "Delete", "space": "Space", "arrowup": "ArrowUp",
+        "arrowdown": "ArrowDown", "arrowleft": "ArrowLeft", "arrowright": "ArrowRight", "up": "ArrowUp",
+        "down": "ArrowDown", "left": "ArrowLeft", "right": "ArrowRight", "home": "Home", "end": "End",
+        "pageup": "PageUp", "pagedown": "PageDown",
+    ]
+
+    init(key: String, ctrl: Bool = false, alt: Bool = false, shift: Bool = false, meta: Bool = false) {
+        self.key = key
+        self.ctrl = ctrl
+        self.alt = alt
+        self.shift = shift
+        self.meta = meta
+    }
+
+    init?(parsing s: String) {
+        let parts = s.split(separator: "+", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let last = parts.last, !last.isEmpty else {
+            if s.hasSuffix("+") { self.init(key: "+"); return }
+            return nil
+        }
+        var combo = KeyCombo(key: "")
+        for m in parts.dropLast() {
+            switch m.lowercased() {
+            case "ctrl", "control": combo.ctrl = true
+            case "alt", "option", "opt": combo.alt = true
+            case "shift": combo.shift = true
+            case "cmd", "command", "meta", "super": combo.meta = true
+            default: return nil
+            }
+        }
+        if let named = Self.namedKeys[last.lowercased()] {
+            combo.key = named
+        } else if last.count == 1 {
+            combo.key = last
+        } else if last.first == "F", Int(last.dropFirst()) != nil {
+            combo.key = last
+        } else {
+            return nil
+        }
+        self = combo
+    }
+
+    var jsValue: JSONValue {
+        ["key": .string(key), "ctrl": .bool(ctrl), "alt": .bool(alt), "shift": .bool(shift), "meta": .bool(meta)]
+    }
+}
+
+/// What an action changed, returned to the agent after every page-acting tool (#5).
+nonisolated struct ActionReport: Sendable, Equatable {
+    var detail: String
+    var urlChanged: Bool
+    var newURL: String?
+    var domChanged: Bool
+    var dialog: String?
+    var focused: String?
+    var navigationError: String?
+
+    /// No URL or DOM change and no dialog: feeds the router's no-progress signal (#9).
+    var hadNoEffect: Bool { !urlChanged && !domChanged && dialog == nil }
+
+    var text: String {
+        var lines = [detail]
+        if urlChanged, let newURL { lines.append("URL changed to \(newURL)") }
+        if let navigationError { lines.append("Navigation: \(navigationError)") }
+        if let dialog { lines.append("Dialog opened: \(dialog). Answer it with the dialog tool.") }
+        if !urlChanged && dialog == nil { lines.append(domChanged ? "Page content changed." : "No visible change.") }
+        if let focused { lines.append("Focused: \(focused)") }
+        return lines.joined(separator: "\n")
+    }
+}
+
+nonisolated enum InputError: Error, LocalizedError, Equatable {
+    case failed(String)
+
+    var errorDescription: String? {
+        switch self { case .failed(let m): m }
+    }
+}
+
+/// Clicks, types, presses keys, scrolls, hovers and selects (#5).
+@MainActor
+protocol InputDriver: AnyObject {
+    func click(_ target: Target, button: MouseButton, clickCount: Int) async throws -> ActionReport
+    func type(_ text: String, into target: Target?, clearFirst: Bool) async throws -> ActionReport
+    func press(_ keys: KeyCombo) async throws -> ActionReport
+    func scroll(_ target: Target?, dx: Double, dy: Double) async throws -> ActionReport
+    func hover(_ target: Target) async throws -> ActionReport
+    func select(_ target: Target, option: String) async throws -> ActionReport
+}
+
+extension InputDriver {
+    func click(_ target: Target) async throws -> ActionReport {
+        try await click(target, button: .left, clickCount: 1)
+    }
+}
+
+/// The JavaScript implementation: the only public option on iOS, and the macOS fallback.
+///
+/// Limitation: these events are `isTrusted == false`. Typing via `execCommand('insertText')`
+/// does produce trusted `beforeinput`/`input` events. If an action has no effect on a site,
+/// the agent should hand control to the user (#10).
+@MainActor
+class JSInputDriver: InputDriver {
+    unowned let engine: BrowserEngine
+
+    init(engine: BrowserEngine) {
+        self.engine = engine
+    }
+
+    // MARK: InputDriver
+
+    func click(_ target: Target, button: MouseButton = .left, clickCount: Int = 1) async throws -> ActionReport {
+        try await perform("Clicked \(target.summary)") {
+            try await self.helper("click", [target.jsValue, .string(button.rawValue), .number(Double(clickCount))])
+        }
+    }
+
+    func type(_ text: String, into target: Target?, clearFirst: Bool) async throws -> ActionReport {
+        var ref: JSONValue = .null
+        if let target {
+            guard case .ref(let r) = target else {
+                // Typing at a point: click to focus first.
+                _ = try await click(target)
+                return try await self.type(text, into: nil, clearFirst: clearFirst)
+            }
+            ref = .string(r)
+        }
+        return try await perform("Typed \(text.count) characters") {
+            try await self.helper("type", [ref, .string(text), .bool(clearFirst)])
+        }
+    }
+
+    func press(_ keys: KeyCombo) async throws -> ActionReport {
+        try await perform("Pressed \(Self.describe(keys))") {
+            try await self.helper("press", [keys.jsValue])
+        }
+    }
+
+    func scroll(_ target: Target?, dx: Double, dy: Double) async throws -> ActionReport {
+        var ref: JSONValue = .null
+        if case .ref(let r) = target { ref = .string(r) }
+        if case .point = target {
+            // Scroll the element under the point.
+            let p = try await prepare(target!)
+            ref = p["target"]?["ref"] ?? .null
+        }
+        return try await perform("Scrolled by (\(Int(dx)), \(Int(dy)))") {
+            let r = try await self.helper("scroll", [ref, .number(dx), .number(dy)])
+            if r["moved"]?.boolValue == false { return ["ok": true, "note": "Already at the scroll limit."] }
+            return r
+        }
+    }
+
+    func hover(_ target: Target) async throws -> ActionReport {
+        try await perform("Hovered \(target.summary)") {
+            try await self.helper("hover", [target.jsValue])
+        }
+    }
+
+    func select(_ target: Target, option: String) async throws -> ActionReport {
+        guard case .ref(let ref) = target else {
+            throw InputError.failed("select_option needs the ref of a <select> element")
+        }
+        return try await perform("Selected \(JSONValue.string(option).jsonString) in \(ref)") {
+            try await self.helper("selectOption", [.string(ref), .string(option)])
+        }
+    }
+
+    // MARK: Shared plumbing
+
+    /// Resolves a target, scrolls it into view and checks it isn't covered.
+    func prepare(_ target: Target) async throws -> JSONValue {
+        let p = try await engine.bridge.callHelper("prepare", [target.jsValue])
+        if p["ok"]?.boolValue != true {
+            throw InputError.failed(p["error"]?.stringValue ?? "Could not resolve \(target.summary)")
+        }
+        return p
+    }
+
+    func helper(_ name: String, _ args: [JSONValue]) async throws -> JSONValue {
+        let r = try await engine.bridge.callHelper(name, args)
+        if r["ok"]?.boolValue == false {
+            throw InputError.failed(r["error"]?.stringValue ?? "\(name) failed")
+        }
+        return r
+    }
+
+    /// Runs an action, waits for the page to settle and reports what changed.
+    func perform(_ detail: String, _ action: @escaping () async throws -> JSONValue) async throws -> ActionReport {
+        let before = try? await engine.bridge.callHelper("pageState", [], timeout: 3)
+        let counter = engine.events.counter
+        let stream = engine.events.stream()
+        var result: JSONValue = .null
+        do {
+            result = try await action()
+        } catch JSBridgeError.dialogOpened {
+            // The action opened a modal dialog; that is its effect.
+        }
+        let navError = await settle(stream: stream, counterBefore: counter)
+
+        var report = ActionReport(detail: detail, urlChanged: false, newURL: nil, domChanged: false,
+                                  dialog: engine.pendingDialog?.summary, focused: nil, navigationError: navError)
+        if let note = result["note"]?.stringValue { report.detail += ". " + note }
+        if let effect = result["effect"]?.stringValue { report.detail += " (\(effect))" }
+        if let method = result["method"]?.stringValue, method != "insertText" { report.detail += " via \(method)" }
+        if report.dialog == nil, let after = try? await engine.bridge.callHelper("pageState", [], timeout: 3) {
+            let beforeURL = before?["url"]?.stringValue
+            let afterURL = after["url"]?.stringValue
+            report.urlChanged = beforeURL != nil && afterURL != beforeURL
+            report.newURL = afterURL
+            report.domChanged = before?["sig"] != after["sig"]
+            if let f = after["focused"], f != .null {
+                report.focused = Self.describe(element: f)
+            }
+        } else if report.dialog == nil {
+            report.urlChanged = engine.url?.absoluteString != before?["url"]?.stringValue
+            report.newURL = engine.url?.absoluteString
+        }
+        return report
+    }
+
+    /// Waits for a "settle": no navigation started within 300 ms, or the navigation finished.
+    private func settle(stream: AsyncStream<NavigationEvent>, counterBefore: Int) async -> String? {
+        let started = engine.events.counter != counterBefore || engine.isLoading
+        let deadline: Duration = started ? .seconds(10) : .milliseconds(300)
+        let outcome: NavigationEvent? = await withTaskGroup(of: NavigationEvent?.self) { group in
+            group.addTask {
+                for await e in stream {
+                    switch e {
+                    case .started, .committed: continue
+                    case .finished, .failed, .blocked, .downloadBlocked: return e
+                    }
+                }
+                return nil
+            }
+            group.addTask {
+                try? await Task.sleep(for: deadline)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        // If a navigation started late in the window, give it time to finish.
+        if outcome == nil, engine.isLoading {
+            _ = await engine.waitFor([.navigationFinished], timeout: 10)
+        } else {
+            try? await Task.sleep(for: .milliseconds(80)) // let the DOM update
+        }
+        switch outcome {
+        case .failed(_, let m): return m
+        case .blocked(_, let reason): return "blocked: \(reason)"
+        case .downloadBlocked: return "download blocked"
+        default: return nil
+        }
+    }
+
+    static func describe(element f: JSONValue) -> String {
+        let ref = f["ref"]?.stringValue ?? "?"
+        let role = f["role"]?.stringValue ?? f["tag"]?.stringValue ?? "element"
+        let name = f["name"]?.stringValue ?? ""
+        return "[\(ref)] \(role)" + (name.isEmpty ? "" : " \(JSONValue.string(name).jsonString)")
+    }
+
+    static func describe(_ k: KeyCombo) -> String {
+        var parts: [String] = []
+        if k.ctrl { parts.append("Ctrl") }
+        if k.alt { parts.append("Alt") }
+        if k.shift { parts.append("Shift") }
+        if k.meta { parts.append("Cmd") }
+        parts.append(k.key)
+        return parts.joined(separator: "+")
+    }
+}

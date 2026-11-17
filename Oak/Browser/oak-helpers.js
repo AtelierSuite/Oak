@@ -424,11 +424,340 @@
     return { ref: refFor(el), tag: el.tagName.toLowerCase(), name: accessibleName(el), role: el.getAttribute("role") || implicitRole(el) };
   }
 
+  // MARK: Input (#5) -------------------------------------------------------------
+  // iOS has no public API for native touch/key synthesis, so these dispatch DOM events.
+  // They are isTrusted == false; sites that check isTrusted need a handoff to the user (#10).
+  // Typing uses execCommand('insertText'), which does produce trusted beforeinput/input events.
+
+  function describe(el) {
+    if (!el) { return null; }
+    return { ref: refFor(el), tag: el.tagName.toLowerCase(), name: accessibleName(el), role: el.getAttribute("role") || implicitRole(el) };
+  }
+
+  function isAncestorOrSelf(a, b) {
+    // True if a contains b, crossing shadow roots and same-origin frames.
+    for (let n = b; n; ) {
+      if (n === a) { return true; }
+      if (n.parentNode) { n = n.parentNode; }
+      else if (n.host) { n = n.host; }
+      else if (n.defaultView && n.defaultView.frameElement) { n = n.defaultView.frameElement; }
+      else { return false; }
+    }
+    return false;
+  }
+
+  function labelTarget(hit) {
+    // A click on a <label> activates its control.
+    const label = hit && hit.closest && hit.closest("label");
+    return label && label.control ? label.control : null;
+  }
+
+  function frameDocAt(x, y) {
+    // The innermost document under (x, y) plus the point in its coordinates.
+    let doc = document, px = x, py = y;
+    for (;;) {
+      const el = doc.elementFromPoint(px, py);
+      if (el && el.tagName === "IFRAME") {
+        try {
+          const r = el.getBoundingClientRect();
+          if (el.contentDocument) { px -= r.left + el.clientLeft; py -= r.top + el.clientTop; doc = el.contentDocument; continue; }
+        } catch (e) {}
+      }
+      return { doc, x: px, y: py };
+    }
+  }
+
+  function hitTest(x, y) {
+    const f = frameDocAt(x, y);
+    let el = f.doc.elementFromPoint(f.x, f.y);
+    while (el && el.shadowRoot) {
+      const inner = el.shadowRoot.elementFromPoint(f.x, f.y);
+      if (!inner || inner === el) { break; }
+      el = inner;
+    }
+    return el;
+  }
+
+  // Resolves a target to an element and a point (top viewport CSS px) at its centre,
+  // scrolling it into view first. Reports an element covering that point.
+  function prepare(target) {
+    let el = null;
+    if (target.ref) {
+      el = resolve(target.ref);
+      if (!el) { return { ok: false, error: "No element with ref " + target.ref + "; take a new snapshot" }; }
+      el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      const r = rectOf(el);
+      if (r.width === 0 && r.height === 0) { return { ok: false, error: "Element " + target.ref + " is not visible" }; }
+      // Use a point inside the visible part of the element.
+      const vx1 = Math.max(r.x, 0), vy1 = Math.max(r.y, 0);
+      const vx2 = Math.min(r.x + r.width, window.innerWidth), vy2 = Math.min(r.y + r.height, window.innerHeight);
+      if (vx2 <= vx1 || vy2 <= vy1) { return { ok: false, error: "Element " + target.ref + " is outside the viewport" }; }
+      const x = (vx1 + vx2) / 2, y = (vy1 + vy2) / 2;
+      const hit = hitTest(x, y);
+      if (hit && !isAncestorOrSelf(el, hit) && !isAncestorOrSelf(hit, el) && labelTarget(hit) !== el) {
+        return { ok: false, covered: true, x, y, target: describe(el), covering: describe(hit),
+                 error: "Element " + target.ref + " is covered by " + summarize(describe(hit)) };
+      }
+      return { ok: true, x, y, target: describe(el) };
+    }
+    const x = Number(target.x), y = Number(target.y);
+    if (!(x >= 0 && y >= 0 && x <= window.innerWidth && y <= window.innerHeight)) {
+      return { ok: false, error: "Point (" + x + ", " + y + ") is outside the viewport" };
+    }
+    el = hitTest(x, y);
+    if (!el) { return { ok: false, error: "No element at (" + x + ", " + y + ")" }; }
+    return { ok: true, x, y, target: describe(el) };
+  }
+
+  function summarize(d) {
+    if (!d) { return "another element"; }
+    return "[" + d.ref + "] " + (d.role || d.tag) + (d.name ? " " + JSON.stringify(d.name) : "");
+  }
+
+  function elementForAction(target, x, y) {
+    if (target && target.ref) { return resolve(target.ref); }
+    return hitTest(x, y);
+  }
+
+  function localPoint(el, x, y) {
+    const off = frameOffset(el.ownerDocument.defaultView);
+    return { x: x - off.x, y: y - off.y };
+  }
+
+  function mouseInit(el, x, y, button, buttons, detail) {
+    const p = localPoint(el, x, y);
+    const view = el.ownerDocument.defaultView;
+    return { bubbles: true, cancelable: true, composed: true, view, clientX: p.x, clientY: p.y,
+             screenX: p.x, screenY: p.y, button, buttons, detail, pointerId: 1, pointerType: "mouse", isPrimary: true };
+  }
+
+  function fire(el, Type, type, init) {
+    const view = el.ownerDocument.defaultView;
+    const Ctor = view[Type] || window[Type];
+    return el.dispatchEvent(new Ctor(type, init));
+  }
+
+  function hover(target) {
+    const p = prepare(target);
+    if (!p.ok && !p.covered) { return p; }
+    const el = elementForAction(target, p.x, p.y);
+    const init = mouseInit(el, p.x, p.y, 0, 0, 0);
+    fire(el, "PointerEvent", "pointerover", init);
+    fire(el, "PointerEvent", "pointerenter", Object.assign({}, init, { bubbles: false }));
+    fire(el, "MouseEvent", "mouseover", init);
+    fire(el, "MouseEvent", "mouseenter", Object.assign({}, init, { bubbles: false }));
+    fire(el, "PointerEvent", "pointermove", init);
+    fire(el, "MouseEvent", "mousemove", init);
+    return { ok: true, x: p.x, y: p.y, target: describe(el) };
+  }
+
+  function click(target, button, clickCount) {
+    const p = prepare(target);
+    if (!p.ok) { return p; }
+    const el = elementForAction(target, p.x, p.y);
+    const btn = button === "right" ? 2 : button === "middle" ? 1 : 0;
+    const btns = btn === 2 ? 2 : btn === 1 ? 4 : 1;
+    const count = Math.max(1, clickCount || 1);
+    hover(target.ref ? target : { x: p.x, y: p.y });
+    for (let i = 1; i <= count; i++) {
+      const down = mouseInit(el, p.x, p.y, btn, btns, i);
+      const up = mouseInit(el, p.x, p.y, btn, 0, i);
+      const pdOK = fire(el, "PointerEvent", "pointerdown", down);
+      const mdOK = pdOK ? fire(el, "MouseEvent", "mousedown", down) : false;
+      if (mdOK) {
+        const focusable = el.closest("a[href], button, input, select, textarea, [tabindex], [contenteditable]") || el;
+        if (typeof focusable.focus === "function") { focusable.focus({ preventScroll: true }); }
+      }
+      fire(el, "PointerEvent", "pointerup", up);
+      fire(el, "MouseEvent", "mouseup", up);
+      if (btn === 0) {
+        try { fire(el, "MouseEvent", "click", up); }
+        catch (e) { if (typeof el.click === "function") { el.click(); } }
+      } else if (btn === 2) {
+        fire(el, "MouseEvent", "contextmenu", up);
+      } else {
+        fire(el, "MouseEvent", "auxclick", up);
+      }
+    }
+    if (count === 2 && btn === 0) { fire(el, "MouseEvent", "dblclick", mouseInit(el, p.x, p.y, 0, 0, 2)); }
+    return { ok: true, x: p.x, y: p.y, target: describe(el) };
+  }
+
+  function editableOf(el) {
+    if (!el) { return null; }
+    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") { return el; }
+    if (el.isContentEditable) { return el; }
+    const inner = el.querySelector && el.querySelector("input, textarea, [contenteditable]");
+    return inner || null;
+  }
+
+  function nativeSetValue(el, value) {
+    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const view = el.ownerDocument.defaultView;
+    const realProto = el.tagName === "TEXTAREA" ? view.HTMLTextAreaElement.prototype : view.HTMLInputElement.prototype;
+    const desc = Object.getOwnPropertyDescriptor(realProto, "value") || Object.getOwnPropertyDescriptor(proto, "value");
+    desc.set.call(el, value);
+    el.dispatchEvent(new view.Event("input", { bubbles: true }));
+    el.dispatchEvent(new view.Event("change", { bubbles: true }));
+  }
+
+  function valueText(el) { return el.isContentEditable ? el.textContent : el.value; }
+
+  function type(ref, text, clearFirst) {
+    let el;
+    if (ref) {
+      const p = prepare({ ref });
+      if (!p.ok && !p.covered) { return p; }
+      el = editableOf(resolve(ref));
+      if (!el) { return { ok: false, error: "Element " + ref + " is not editable" }; }
+      el.focus({ preventScroll: true });
+    } else {
+      el = editableOf(deepActiveElement());
+      if (!el) { return { ok: false, error: "No focused editable element; pass a ref" }; }
+    }
+    const doc = el.ownerDocument;
+    if (clearFirst) {
+      if (el.select) { el.select(); } else { doc.execCommand("selectAll", false); }
+      if (valueText(el)) { doc.execCommand("delete", false); }
+      if (valueText(el) && !el.isContentEditable) { nativeSetValue(el, ""); }
+    } else if (el.setSelectionRange && typeof el.value === "string") {
+      try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* type=email etc. */ }
+    }
+    const before = valueText(el) || "";
+    let method = "insertText";
+    let ok = false;
+    try { ok = doc.execCommand("insertText", false, text); } catch (e) { ok = false; }
+    if (!ok || (valueText(el) || "") === before && text.length) {
+      method = "nativeSetter";
+      if (el.isContentEditable) { el.textContent = before + text; el.dispatchEvent(new InputEvent("input", { bubbles: true })); }
+      else { nativeSetValue(el, before + text); }
+    }
+    return { ok: true, method, target: describe(el) };
+  }
+
+  const KEY_CODES = {
+    Enter: "Enter", Tab: "Tab", Escape: "Escape", Backspace: "Backspace", Delete: "Delete", Space: "Space",
+    ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight",
+    Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
+  };
+
+  function focusables(doc) {
+    return Array.from(doc.querySelectorAll("a[href], button, input, select, textarea, [tabindex], [contenteditable]"))
+      .filter(e => !e.disabled && e.tabIndex >= 0 && e.getClientRects().length && (e.type || "") !== "hidden");
+  }
+
+  function press(combo) {
+    // combo: {key, ctrl, alt, shift, meta}
+    const el = deepActiveElement() || document.body;
+    const view = el.ownerDocument.defaultView;
+    const key = combo.key === "Space" ? " " : combo.key;
+    const code = KEY_CODES[combo.key] || (key.length === 1 ? (/[a-z]/i.test(key) ? "Key" + key.toUpperCase() : /[0-9]/.test(key) ? "Digit" + key : "") : key);
+    const init = { key, code, bubbles: true, cancelable: true, composed: true,
+                   ctrlKey: !!combo.ctrl, altKey: !!combo.alt, shiftKey: !!combo.shift, metaKey: !!combo.meta };
+    const notCancelled = el.dispatchEvent(new view.KeyboardEvent("keydown", init));
+    if (key.length === 1 && !combo.ctrl && !combo.meta) { el.dispatchEvent(new view.KeyboardEvent("keypress", init)); }
+    let effect = null;
+    if (notCancelled) {
+      const mod = combo.ctrl || combo.meta;
+      const doc = el.ownerDocument;
+      if (combo.key === "Enter" && !mod) {
+        if (el.tagName === "TEXTAREA" || el.isContentEditable) { doc.execCommand("insertLineBreak"); effect = "newline"; }
+        else if (el.form && el.tagName !== "BUTTON") {
+          if (typeof el.form.requestSubmit === "function") { el.form.requestSubmit(); } else { el.form.submit(); }
+          effect = "submitted form";
+        } else if (el.tagName === "A" || el.tagName === "BUTTON" || el.getAttribute("role") === "button") { el.click(); effect = "activated"; }
+      } else if (combo.key === "Tab") {
+        const list = focusables(doc);
+        const i = list.indexOf(el);
+        const next = list[(i + (combo.shift ? -1 : 1) + list.length) % list.length];
+        if (next) { next.focus(); effect = "focus moved"; }
+      } else if (mod && key.toLowerCase() === "a") {
+        if (el.select) { el.select(); } else { doc.execCommand("selectAll"); }
+        effect = "selected all";
+      } else if (combo.key === "Backspace" || combo.key === "Delete") {
+        doc.execCommand(combo.key === "Backspace" ? "delete" : "forwardDelete"); effect = "deleted";
+      } else if (combo.key === "Space" && (el.tagName === "BUTTON" || el.type === "checkbox" || el.type === "radio")) {
+        el.click(); effect = "activated";
+      } else if (key.length === 1 && !mod && editableOf(el) === el) {
+        doc.execCommand("insertText", false, key); effect = "inserted";
+      }
+    }
+    el.dispatchEvent(new view.KeyboardEvent("keyup", init));
+    return { ok: true, effect, target: describe(el) };
+  }
+
+  function scrollAction(ref, dx, dy) {
+    let el = ref ? resolve(ref) : null;
+    if (ref && !el) { return { ok: false, error: "No element with ref " + ref }; }
+    if (!el) { el = document.scrollingElement || document.documentElement; }
+    else {
+      // Scroll the nearest scrollable ancestor of the element.
+      let n = el;
+      while (n && n !== document.body && !(n.scrollHeight > n.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)) &&
+             !(n.scrollWidth > n.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(n).overflowX))) {
+        n = n.parentElement;
+      }
+      el = n && n !== document.body ? n : (document.scrollingElement || document.documentElement);
+    }
+    const bx = el.scrollLeft, by = el.scrollTop;
+    el.scrollBy({ left: dx, top: dy, behavior: "instant" });
+    return { ok: true, moved: el.scrollLeft !== bx || el.scrollTop !== by, scrollX: Math.round(el.scrollLeft), scrollY: Math.round(el.scrollTop) };
+  }
+
+  function selectOption(ref, option) {
+    const el = resolve(ref);
+    if (!el) { return { ok: false, error: "No element with ref " + ref }; }
+    if (el.tagName !== "SELECT") { return { ok: false, error: "Element " + ref + " is not a <select>; click it instead" }; }
+    const want = String(option).trim().toLowerCase();
+    const opts = Array.from(el.options);
+    const match = opts.find(o => o.value === option) || opts.find(o => (o.label || o.text).trim().toLowerCase() === want) ||
+      opts.find(o => (o.label || o.text).trim().toLowerCase().includes(want));
+    if (!match) {
+      return { ok: false, error: "No option matching " + JSON.stringify(option) + ". Options: " +
+        opts.slice(0, 30).map(o => JSON.stringify(o.label || o.text)).join(", ") };
+    }
+    el.focus({ preventScroll: true });
+    const view = el.ownerDocument.defaultView;
+    const desc = Object.getOwnPropertyDescriptor(view.HTMLSelectElement.prototype, "value");
+    desc.set.call(el, match.value);
+    el.dispatchEvent(new view.Event("input", { bubbles: true }));
+    el.dispatchEvent(new view.Event("change", { bubbles: true }));
+    return { ok: true, selected: match.label || match.text, target: describe(el) };
+  }
+
+  // A cheap signature of the page used to detect "no effect" actions (#9 no-progress).
+  function pageState() {
+    const body = document.body;
+    const a = deepActiveElement();
+    return {
+      url: location.href,
+      sig: (body ? body.innerText.length : 0) + ":" + document.getElementsByTagName("*").length + ":" +
+        (body ? hashString(body.innerText.slice(0, 20000)) : 0) + ":" + hashString(formValues()),
+      focused: a && a !== document.body ? describe(a) : null,
+    };
+  }
+
+  function formValues() {
+    let s = "";
+    for (const f of document.querySelectorAll("input, textarea, select")) {
+      s += (f.type === "checkbox" || f.type === "radio") ? (f.checked ? "1" : "0") : (isSecretField(f) ? String(f.value.length) : f.value);
+      s += "|";
+    }
+    return s;
+  }
+
+  function hashString(s) {
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) { h = ((h << 5) + h + s.charCodeAt(i)) | 0; }
+    return h;
+  }
+
   Object.defineProperty(window, "__oak", {
     value: Object.freeze({
       version: 1,
       refFor, resolve, rectOf, inViewport, accessibleName, implicitRole, isSecretField,
       deepActiveElement, deepQuery, snapshot, readText, checkAny, elementAtPoint, clip,
+      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, describe,
     }),
     writable: false, configurable: false, enumerable: false,
   });

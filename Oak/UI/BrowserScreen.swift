@@ -42,6 +42,9 @@ struct BrowserScreen: View {
         .onExitCommandIfAvailable { if app.session.isRunning { app.session.stop() } }
         .task {
             if app.browser.url == nil { app.browser.loadWelcomePage() }
+            #if DEBUG
+            DebugHarness.runIfRequested(app: app)
+            #endif
         }
     }
 }
