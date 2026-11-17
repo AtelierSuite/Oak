@@ -25,3 +25,38 @@ final class OakUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Reload"].exists)
     }
 }
+
+final class ControlLockUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    /// #6: while `.agent`, taps on the page don't reach it but the agent's click does; in
+    /// `.handoff` the user can tap and the agent's click tool is rejected.
+    @MainActor
+    func testUserInputIsBlockedWhileAgentHasControl() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-OakHarness", "lock"]
+        app.launch()
+
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(web.staticTexts["phase: agent"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.otherElements["agentPill"].exists || app.buttons["overlayStop"].exists)
+
+        // The user taps the page button while the agent has control: nothing happens.
+        let button = web.buttons["Count 0"]
+        XCTAssertTrue(button.exists)
+        for _ in 0..<3 { button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertTrue(web.buttons["Count 0"].exists, "user taps are blocked while locked")
+
+        // The agent's InputDriver.click goes through.
+        XCTAssertTrue(web.buttons["Count 1"].waitForExistence(timeout: 10), "agent click works while locked")
+
+        // Handoff: the agent's click tool is rejected, the user can tap.
+        let handoffStatus = web.staticTexts.containing(NSPredicate(format: "label CONTAINS 'user has control'")).firstMatch
+        XCTAssertTrue(handoffStatus.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.otherElements["handoffBanner"].exists || app.buttons["handoffDone"].exists)
+        web.buttons["Count 1"].tap()
+        XCTAssertTrue(web.buttons["Count 2"].waitForExistence(timeout: 5), "user can click during a handoff")
+    }
+}

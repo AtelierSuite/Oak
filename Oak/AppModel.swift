@@ -28,6 +28,7 @@ final class AppModel {
         self.skills = skills
         self.session = AgentSession()
         session.app = self
+        arbiter.attach(browser)
     }
 
     func focusPrompt(prefill: String? = nil) {
