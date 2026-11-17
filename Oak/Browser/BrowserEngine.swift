@@ -320,7 +320,11 @@ final class BrowserEngine: NSObject {
 
     // MARK: Task lifecycle
 
-    func resetVisitedHosts() { visitedHosts = [] }
+    /// Starts a task's record of visited hosts with the current page's host.
+    func resetVisitedHosts() {
+        visitedHosts = []
+        recordVisit(webView.url)
+    }
 
     fileprivate func recordVisit(_ url: URL?) {
         guard let host = url?.host(), visitedHosts.last != host else { return }
