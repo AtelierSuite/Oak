@@ -80,7 +80,7 @@ final class AgentSession {
     var isRunning: Bool { task != nil }
 
     init(registry: ToolRegistry? = nil) {
-        self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all() + [HandoffTools.requestUserAction])
+        self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all() + [HandoffTools.requestUserAction, SecretTools.requestSecret])
     }
 
     // MARK: Lifecycle
@@ -116,6 +116,7 @@ final class AgentSession {
             maxSteps = app.settings.maxSteps
             maxDuration = .seconds(app.settings.maxDurationMinutes * 60)
             app.browser.resetVisitedHosts()
+            app.secrets.taskHost = app.browser.url?.host()
             app.arbiter.beginTask()
         }
         task = Task { [weak self] in
@@ -132,6 +133,7 @@ final class AgentSession {
         transcript.append(.notice("Stopped by the user."))
         phase = .idle
         statusText = "Stopped"
+        app?.secrets.endTask()
         app?.arbiter.endTask()
     }
 
@@ -251,7 +253,7 @@ final class AgentSession {
         var blocks: [ContentBlock] = []
         var stop: StopReason = .endTurn
         let system = app?.systemPrompt ?? SystemPrompt.text
-        for try await event in provider.respond(to: conversation, tools: tools, system: system, executor: executor) {
+        for try await event in provider.respond(to: redactor.redact(conversation), tools: tools, system: system, executor: executor) {
             try Task.checkCancellation()
             switch event {
             case .textDelta(let d):
@@ -372,7 +374,7 @@ final class AgentSession {
         var stop: StopReason = .endTurn
         var thinking = ""
         let system = app?.systemPrompt ?? SystemPrompt.text
-        for try await event in provider.respond(to: conversation, tools: tools, system: system) {
+        for try await event in provider.respond(to: redactor.redact(conversation), tools: tools, system: system) {
             try Task.checkCancellation()
             switch event {
             case .textDelta(let d):
@@ -473,7 +475,7 @@ final class AgentSession {
             "The step or time budget for this task is exhausted. Do not call any tools. Summarize what you did, what you found, and what is left for the user to do.")]))
         do {
             var parts: [String] = []
-            for try await event in provider.respond(to: conversation, tools: [], system: app?.systemPrompt ?? SystemPrompt.text) {
+            for try await event in provider.respond(to: redactor.redact(conversation), tools: [], system: app?.systemPrompt ?? SystemPrompt.text) {
                 if case .textDelta(let d) = event { parts.append(d) }
             }
             let text = parts.joined().trimmingCharacters(in: .whitespacesAndNewlines)
@@ -504,6 +506,7 @@ final class AgentSession {
     private func end() {
         task = nil
         answerPendingPrompts()
+        app?.secrets.endTask()
         app?.arbiter.endTask()
     }
 
