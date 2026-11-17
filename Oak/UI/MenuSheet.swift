@@ -59,11 +59,3 @@ struct MenuSheet: View {
     }
 }
 
-/// Placeholder until #13.
-struct SkillsSheet: View {
-    var body: some View {
-        ContentUnavailableView("No skills yet", systemImage: "puzzlepiece.extension",
-                               description: Text("Skill import arrives soon."))
-            .navigationTitle("Skills")
-    }
-}

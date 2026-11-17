@@ -19,6 +19,7 @@ enum DebugHarness {
                 case "nativeInput": result = try await nativeInputSpike(app)
                 case "lock": result = try await lockScenario(app)
                 case "handoff": result = try await handoffScenario(app)
+                case "skills": result = try importSampleSkill(app)
                 default: result = ["error": .string("unknown scenario \(name)")]
                 }
             } catch {
@@ -87,6 +88,26 @@ enum DebugHarness {
         app.session.start(prompt: "Get past the human check")
         await app.session.waitUntilFinished()
         return ["answer": .string(app.session.finalAnswer ?? "")]
+    }
+
+    /// #13: imports the sample skill and answers skill runs with a mock model. Drives `SkillsUITests`.
+    static func importSampleSkill(_ app: AppModel) throws -> JSONValue {
+        guard let src = Bundle.main.url(forResource: "hello-oak", withExtension: "md") else { return ["error": "sample missing"] }
+        if app.skills.skill(named: "hello-oak") != nil { try app.skills.delete("hello-oak") }
+        let dest = FileManager.default.temporaryDirectory.appending(path: "hello-oak.md")
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.copyItem(at: src, to: dest)
+        try app.skills.importSkill(from: dest)
+        let mock = MockProvider(name: "skills", steps: (0..<5).map { _ in
+            MockProvider.dynamic { conv in
+                let first = conv.messages.first?.text ?? ""
+                let ran = first.contains("<skill name=\"hello-oak\">") ? "hello-oak ran" : "plain prompt"
+                let args = first.components(separatedBy: "Arguments: ").dropFirst().first ?? "none"
+                return [.textDelta("\(ran) with arguments: \(args)"), .turnEnded(.endTurn)]
+            }
+        })
+        app.providerResolver = { mock }
+        return ["imported": true]
     }
 
     /// #5 spike: do NSEvents sent to the web view arrive as trusted input?

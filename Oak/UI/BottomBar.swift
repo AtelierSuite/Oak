@@ -72,7 +72,11 @@ struct PromptBar: View {
                 .popover(isPresented: $showURL) { CurrentURLPopover() }
                 .accessibilityIdentifier("statusGlyph")
 
-            TextField("Ask Oak or type / for skills", text: $app.promptText, axis: .vertical)
+            if let command = app.selectedCommand {
+                CommandChip(name: command) { app.clearCommand() }
+            }
+            TextField(app.selectedCommand == nil ? "Ask Oak or type / for skills" : "Arguments (optional)",
+                      text: $app.promptText, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...4)
                 .focused($focused)
@@ -80,6 +84,19 @@ struct PromptBar: View {
                 .onSubmit(submit)
                 .disabled(app.session.isRunning)
                 .accessibilityIdentifier("promptField")
+                .onKeyPress(.upArrow) { moveSelection(-1) }
+                .onKeyPress(.downArrow) { moveSelection(1) }
+                .onKeyPress(.tab) {
+                    guard let s = app.slashSuggestions[safe: app.suggestionIndex] else { return .ignored }
+                    app.chooseSuggestion(s)
+                    return .handled
+                }
+                .onKeyPress(.delete) {
+                    // Backspace on an empty field removes the chip.
+                    guard app.promptText.isEmpty, app.selectedCommand != nil else { return .ignored }
+                    app.clearCommand()
+                    return .handled
+                }
                 #if os(iOS)
                 .textInputAutocapitalization(.sentences)
                 #endif
@@ -99,7 +116,7 @@ struct PromptBar: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tint)
-                .disabled(app.promptText.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(app.promptText.trimmingCharacters(in: .whitespaces).isEmpty && app.selectedCommand == nil)
                 .accessibilityLabel("Send")
                 .accessibilityIdentifier("submitButton")
             }
@@ -113,12 +130,23 @@ struct PromptBar: View {
         .onChange(of: app.promptFocusRequest) { _, _ in focused = true }
     }
 
+    private func moveSelection(_ delta: Int) -> KeyPress.Result {
+        let count = app.slashSuggestions.count
+        guard count > 0 else { return .ignored }
+        app.suggestionIndex = (app.suggestionIndex + delta + count) % count
+        return .handled
+    }
+
     private func submit() {
-        let text = app.promptText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !app.session.isRunning else { return }
-        app.promptText = ""
-        focused = false
-        app.session.start(prompt: text)
+        if let s = app.slashSuggestions[safe: app.suggestionIndex] {
+            app.chooseSuggestion(s)
+            return
+        }
+        let empty = app.promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard !empty || app.selectedCommand != nil else { return }
+        app.submitPrompt()
+        if !app.session.isRunning, app.promptError == nil { return }
+        if app.promptError == nil { focused = false }
     }
 }
 
@@ -189,7 +217,77 @@ private struct CurrentURLPopover: View {
     }
 }
 
-/// Hook for slash-command autocomplete (#13).
+/// Slash-command autocomplete above the bar (#13).
 struct SlashAutocompleteHost: View {
-    var body: some View { EmptyView() }
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let suggestions = app.slashSuggestions
+        if !suggestions.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(suggestions.prefix(6).enumerated()), id: \.element.id) { i, s in
+                    Button { app.chooseSuggestion(s) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: s.isBuiltin ? "command" : "puzzlepiece.extension")
+                                .foregroundStyle(.tint)
+                                .frame(width: 18)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text("/" + s.name).font(.body.monospaced().weight(.medium))
+                                    if let hint = s.hint { Text(hint).font(.caption.monospaced()).foregroundStyle(.secondary) }
+                                }
+                                Text(s.description).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(i == app.suggestionIndex ? Color.accentColor.opacity(0.15) : .clear,
+                                    in: .rect(cornerRadius: 10))
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("suggestion-\(s.name)")
+                }
+            }
+            .padding(6)
+            .glassEffect(.regular, in: .rect(cornerRadius: 16))
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        if let error = app.promptError {
+            Label(error, systemImage: "exclamationmark.circle")
+                .font(.footnote)
+                .foregroundStyle(.red)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .glassEffect(.regular, in: .capsule)
+                .accessibilityIdentifier("promptError")
+        }
+    }
+}
+
+/// The selected command shown as a token in the prompt bar.
+private struct CommandChip: View {
+    let name: String
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("/" + name).font(.callout.monospaced().weight(.semibold))
+            Button(action: remove) {
+                Image(systemName: "xmark.circle.fill").font(.caption)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove /\(name)")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Color.accentColor.opacity(0.18), in: .capsule)
+        .foregroundStyle(.tint)
+        .accessibilityIdentifier("commandChip")
+    }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }

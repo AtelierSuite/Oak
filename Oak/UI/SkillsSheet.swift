@@ -1,0 +1,230 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Menu → Skills (#13): list, import, enable/disable, details.
+struct SkillsSheet: View {
+    @Environment(AppModel.self) private var app
+    @State private var importing = false
+    @State private var conflictURL: URL?
+    @State private var conflictName = ""
+    @State private var toDelete: Skill?
+
+    var body: some View {
+        let store = app.skills
+        List {
+            if let error = store.lastImportError {
+                Section {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("importError")
+                }
+            }
+            if store.skills.isEmpty {
+                Section {
+                    EmptySkillsView()
+                }
+            } else {
+                Section {
+                    ForEach(store.skills) { skill in
+                        NavigationLink {
+                            SkillDetailView(name: skill.name)
+                        } label: {
+                            SkillRow(skill: skill)
+                        }
+                        .accessibilityIdentifier("skill-\(skill.name)")
+                        .swipeActions(edge: .trailing) {
+                            Button("Delete", role: .destructive) { toDelete = skill }
+                        }
+                        .contextMenu {
+                            Button("Run", systemImage: "play") { run(skill) }
+                            Button(skill.enabled ? "Disable" : "Enable") { store.setEnabled(skill.name, !skill.enabled) }
+                            Button("Delete", systemImage: "trash", role: .destructive) { toDelete = skill }
+                        }
+                    }
+                } footer: {
+                    Text("Type / in the prompt bar to run a skill.")
+                }
+            }
+        }
+        .navigationTitle("Skills")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Import", systemImage: "square.and.arrow.down") { importing = true }
+                    .accessibilityIdentifier("importSkill")
+            }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.folder, .zip, UTType(filenameExtension: "md") ?? .plainText, .plainText],
+                      allowsMultipleSelection: false) { result in
+            guard case .success(let urls) = result, let url = urls.first else { return }
+            importSkill(url)
+        }
+        .confirmationDialog("A skill named \(conflictName) already exists.", isPresented: Binding(get: { conflictURL != nil }, set: { if !$0 { conflictURL = nil } }), titleVisibility: .visible) {
+            Button("Replace", role: .destructive) {
+                if let url = conflictURL { importSkill(url, replace: true) }
+            }
+            Button("Cancel", role: .cancel) { conflictURL = nil }
+        }
+        .confirmationDialog("Delete /\(toDelete?.name ?? "")?", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }), titleVisibility: .visible) {
+            Button("Delete Skill", role: .destructive) {
+                if let s = toDelete { try? store.delete(s.name) }
+                toDelete = nil
+            }
+        }
+    }
+
+    private func importSkill(_ url: URL, replace: Bool = false) {
+        do {
+            try app.skills.importSkill(from: url, mode: replace ? .replace : .failOnConflict)
+            conflictURL = nil
+        } catch SkillError.conflict(let name) {
+            conflictName = name
+            conflictURL = url
+        } catch {
+            app.skills.lastImportError = error.localizedDescription
+        }
+    }
+
+    private func run(_ skill: Skill) {
+        app.isMenuPresented = false
+        app.selectedCommand = skill.name
+        app.focusPrompt(prefill: "")
+    }
+}
+
+private struct SkillRow: View {
+    @Environment(AppModel.self) private var app
+    let skill: Skill
+
+    var body: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("/" + skill.name).font(.body.monospaced().weight(.semibold))
+                Text(skill.description).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                HStack(spacing: 6) {
+                    if skill.model != .auto { Badge(text: skill.model == .claude ? "Claude" : "Apple", systemImage: "cpu") }
+                    if !skill.allowedDomains.isEmpty {
+                        Badge(text: skill.allowedDomains.count == 1 ? skill.allowedDomains[0] : "\(skill.allowedDomains.count) domains",
+                              systemImage: "globe")
+                    }
+                }
+            }
+            Spacer()
+            Toggle("Enabled", isOn: Binding(get: { skill.enabled }, set: { app.skills.setEnabled(skill.name, $0) }))
+                .labelsHidden()
+                .accessibilityIdentifier("toggle-\(skill.name)")
+        }
+        .opacity(skill.enabled ? 1 : 0.6)
+    }
+}
+
+private struct Badge: View {
+    let text: String
+    let systemImage: String
+
+    var body: some View {
+        Label(text, systemImage: systemImage)
+            .font(.caption2.weight(.medium))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.quaternary, in: .capsule)
+    }
+}
+
+private struct EmptySkillsView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("No skills yet", systemImage: "puzzlepiece.extension").font(.headline)
+            Text("A skill teaches Oak a repeatable task. It's a folder (or .zip) with a SKILL.md file, or a single .md file:")
+                .font(.callout)
+            Text("---\nname: order-groceries\ndescription: Re-order my usual groceries\n---\n# Instructions…")
+                .font(.caption.monospaced())
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary, in: .rect(cornerRadius: 8))
+            Text("Tap Import to add one, then run it with /name in the prompt bar.")
+                .font(.callout)
+            Link("How to write skills", destination: URL(string: "https://github.com/AtelierSuite/Oak#writing-skills")!)
+                .font(.callout)
+        }
+        .padding(.vertical, 6)
+        .accessibilityIdentifier("skillsEmptyState")
+    }
+}
+
+/// Row detail: rendered SKILL.md, files, metadata, Run, Rename, Export, Delete.
+private struct SkillDetailView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let name: String
+    @State private var renaming = false
+    @State private var newName = ""
+    @State private var renameError: String?
+    @State private var confirmDelete = false
+
+    var body: some View {
+        if let skill = app.skills.skill(named: name) {
+            List {
+                Section {
+                    Button("Run /\(skill.name)", systemImage: "play.fill") {
+                        app.isMenuPresented = false
+                        app.selectedCommand = skill.name
+                        app.focusPrompt(prefill: "")
+                    }
+                    .disabled(!skill.enabled)
+                    .accessibilityIdentifier("runSkill")
+                }
+                Section("Instructions") {
+                    Text(Self.render(app.skills.skillMarkdown(skill.name) ?? skill.body))
+                        .textSelection(.enabled)
+                }
+                Section("Details") {
+                    LabeledContent("Description", value: skill.description)
+                    LabeledContent("Model", value: skill.model.rawValue)
+                    if !skill.allowedDomains.isEmpty {
+                        LabeledContent("Allowed domains", value: skill.allowedDomains.joined(separator: ", "))
+                    }
+                    if let hint = skill.argumentsHint { LabeledContent("Arguments", value: hint) }
+                    LabeledContent("Imported", value: skill.importedAt.formatted(date: .abbreviated, time: .shortened))
+                    if let src = skill.sourceFilename { LabeledContent("Source", value: src) }
+                }
+                if !skill.files.isEmpty {
+                    Section("Files") {
+                        ForEach(skill.files, id: \.self) { Text($0).font(.callout.monospaced()) }
+                    }
+                }
+                Section {
+                    Button("Rename", systemImage: "pencil") { newName = skill.name; renaming = true }
+                    if let url = try? app.skills.exportZip(skill.name) {
+                        ShareLink(item: url) { Label("Export", systemImage: "square.and.arrow.up") }
+                    }
+                    Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                        .accessibilityIdentifier("deleteSkill")
+                }
+            }
+            .navigationTitle("/" + skill.name)
+            .alert("Rename skill", isPresented: $renaming) {
+                TextField("Name", text: $newName)
+                Button("Rename") {
+                    do { try app.skills.rename(skill.name, to: newName) } catch { renameError = error.localizedDescription }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .alert("Couldn't rename", isPresented: Binding(get: { renameError != nil }, set: { if !$0 { renameError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(renameError ?? "") }
+            .confirmationDialog("Delete /\(skill.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete Skill", role: .destructive) {
+                    try? app.skills.delete(skill.name)
+                    dismiss()
+                }
+            }
+        } else {
+            ContentUnavailableView("Skill removed", systemImage: "puzzlepiece.extension")
+        }
+    }
+
+    static func render(_ markdown: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
+    }
+}
