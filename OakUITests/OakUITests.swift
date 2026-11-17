@@ -60,3 +60,31 @@ final class ControlLockUITests: XCTestCase {
         XCTAssertTrue(web.buttons["Count 2"].waitForExistence(timeout: 5), "user can click during a handoff")
     }
 }
+
+final class HandoffUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    /// #10: a button that only reacts to trusted clicks; the agent hands control over, the user
+    /// taps it, and the agent resumes on its own.
+    @MainActor
+    func testHandoffResumesAfterTrustedUserTap() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-OakHarness", "handoff"]
+        app.launch()
+
+        let banner = app.buttons["handoffDone"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 20), "the handoff banner appears")
+        let web = app.webViews.firstMatch
+        let button = web.buttons["I am human"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
+
+        let card = app.otherElements["answerCard"]
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "the agent resumes automatically")
+        XCTAssertTrue(card.staticTexts.containing(NSPredicate(format: "label CONTAINS '\"status\":\"ok\"'")).firstMatch.exists
+                      || app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'status'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["handoffDone"].exists, "control was taken back")
+    }
+}

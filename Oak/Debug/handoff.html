@@ -1,0 +1,7 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Human check</title>
+<style>body{font:17px -apple-system;margin:0;padding:120px 20px} button{font-size:22px;padding:24px;width:100%}</style></head>
+<body>
+<p id="status">Please verify you are human.</p>
+<button id="verify" onclick="if (event.isTrusted) { const p = document.createElement('p'); p.id = 'verified'; p.textContent = 'Verified'; document.body.append(p); } else { document.getElementById('status').textContent = 'Untrusted click ignored'; }">I am human</button>
+</body></html>

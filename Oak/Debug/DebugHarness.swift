@@ -18,6 +18,7 @@ enum DebugHarness {
                 switch name {
                 case "nativeInput": result = try await nativeInputSpike(app)
                 case "lock": result = try await lockScenario(app)
+                case "handoff": result = try await handoffScenario(app)
                 default: result = ["error": .string("unknown scenario \(name)")]
                 }
             } catch {
@@ -66,6 +67,26 @@ enum DebugHarness {
         app.arbiter.endTask()
         await setStatus("phase: done")
         return .object(out)
+    }
+
+    /// #10: the agent can't pass an isTrusted gate, hands control to the user, and resumes
+    /// automatically once the user taps. Drives `HandoffUITests`.
+    static func handoffScenario(_ app: AppModel) async throws -> JSONValue {
+        guard let url = Bundle.main.url(forResource: "handoff", withExtension: "html") else { return ["error": "handoff.html missing"] }
+        let html = try String(contentsOf: url, encoding: .utf8)
+        try await app.browser.loadHTML(html, baseURL: URL(string: "https://gate.test/"))
+        let mock = MockProvider(name: "handoff", steps: [
+            MockProvider.dynamic { _ in [.toolCall(ToolCall(id: "h1", name: "request_user_action", input: [
+                "reason": "Tap “I am human” to continue", "until": ["selector_exists": "#verified"], "timeout_s": 120,
+            ])), .turnEnded(.toolUse)] },
+            MockProvider.dynamic { conv in
+                [.textDelta("Handoff result: " + MockProvider.lastToolResultText(conv)), .turnEnded(.endTurn)]
+            },
+        ])
+        app.providerResolver = { mock }
+        app.session.start(prompt: "Get past the human check")
+        await app.session.waitUntilFinished()
+        return ["answer": .string(app.session.finalAnswer ?? "")]
     }
 
     /// #5 spike: do NSEvents sent to the web view arrive as trusted input?

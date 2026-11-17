@@ -80,7 +80,7 @@ final class AgentSession {
     var isRunning: Bool { task != nil }
 
     init(registry: ToolRegistry? = nil) {
-        self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all())
+        self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all() + [HandoffTools.requestUserAction])
     }
 
     // MARK: Lifecycle

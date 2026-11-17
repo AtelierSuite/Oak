@@ -10,6 +10,8 @@ final class AppModel {
     let arbiter: ControlArbiter
     let skills: SkillStore
     let session: AgentSession
+    /// Hands the page to the user and takes it back (#10).
+    let handoff: HandoffCoordinator
     /// Picks Apple or Claude per task and handles escalation (#9).
     var router: ModelRouter
 
@@ -30,7 +32,9 @@ final class AppModel {
         self.skills = skills
         self.session = AgentSession()
         self.router = ModelRouter(settings: settings)
+        self.handoff = HandoffCoordinator(browser: browser, arbiter: arbiter)
         session.app = self
+        handoff.onWaitingChanged = { [weak session] waiting in session?.setWaitingForUser(waiting) }
         router.askUser = { [weak session] reason, host in
             await session?.askToEscalate(reason, host: host) ?? .cancel
         }
