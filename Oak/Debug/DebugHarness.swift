@@ -1,5 +1,8 @@
 #if DEBUG
 import Foundation
+#if os(macOS)
+import AppKit
+#endif
 
 /// Debug-only scenarios run at launch with `-OakHarness <name>`, for checks that must run in a
 /// real window (the macOS VM). Results are written as JSON to
@@ -14,6 +17,7 @@ enum DebugHarness {
             do {
                 switch name {
                 case "nativeInput": result = try await nativeInputSpike(app)
+                case "lock": result = try await lockScenario(app)
                 default: result = ["error": .string("unknown scenario \(name)")]
                 }
             } catch {
@@ -23,6 +27,45 @@ enum DebugHarness {
             try? result.jsonData().write(to: url)
             print("OAK_HARNESS \(name) \(result.jsonString)")
         }
+    }
+
+    /// #6: the page is locked while the agent has control, but the agent's input works; in a
+    /// handoff the user can click and page-acting tools are rejected. Drives `OakUITests`.
+    static func lockScenario(_ app: AppModel) async throws -> JSONValue {
+        guard let url = Bundle.main.url(forResource: "lock", withExtension: "html") else { return ["error": "lock.html missing"] }
+        let engine = app.browser
+        try await engine.loadHTML(try String(contentsOf: url, encoding: .utf8), baseURL: URL(string: "https://lock.test/"))
+        func setStatus(_ s: String) async {
+            _ = try? await engine.bridge.evaluate("document.getElementById('status').textContent = s; return 1;", args: ["s": .string(s)])
+        }
+        let clickSpec = ToolSpec(name: "click", description: "", requiresPageLock: true)
+        var out: [String: JSONValue] = [:]
+
+        app.arbiter.beginTask()
+        await setStatus("phase: agent")
+        try await Task.sleep(for: .seconds(6)) // the UI test taps the button now; it must not count
+        let countBefore = try await engine.bridge.evaluate("return document.getElementById('count').textContent;")
+        let ref = try await engine.bridge.evaluate("return window.__oak.refFor(document.getElementById('count'));").stringValue ?? ""
+        let report = try await engine.input.click(.ref(ref))
+        let countAfter = try await engine.bridge.evaluate("return document.getElementById('count').textContent;")
+        out["countAfterUserTapsWhileLocked"] = countBefore
+        out["countAfterAgentClick"] = countAfter
+        out["agentClick"] = .string(report.text)
+        #if os(macOS)
+        let center = NSPoint(x: engine.webView.bounds.midX, y: engine.webView.bounds.midY)
+        out["hitTestWhileLocked"] = .bool(engine.webView.hitTest(center) != nil)
+        #endif
+
+        app.arbiter.beginHandoff(reason: "Tap the button yourself")
+        let rejection = app.arbiter.rejection(for: clickSpec) ?? "allowed"
+        out["clickToolDuringHandoff"] = .string(rejection)
+        await setStatus("phase: handoff; agent click tool: " + rejection)
+        try await Task.sleep(for: .seconds(8)) // the UI test taps; it must count
+        out["countAfterHandoff"] = try await engine.bridge.evaluate("return document.getElementById('count').textContent;")
+        app.arbiter.endHandoff()
+        app.arbiter.endTask()
+        await setStatus("phase: done")
+        return .object(out)
     }
 
     /// #5 spike: do NSEvents sent to the web view arrive as trusted input?

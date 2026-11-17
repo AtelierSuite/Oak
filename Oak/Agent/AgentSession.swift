@@ -41,6 +41,7 @@ final class AgentSession {
         finalAnswer = nil
         phase = .working
         statusText = "Thinking…"
+        app?.arbiter.beginTask()
         task = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard let self, !Task.isCancelled else { return }
@@ -58,6 +59,7 @@ final class AgentSession {
         }
         phase = .idle
         statusText = "Stopped"
+        app?.arbiter.endTask()
     }
 
     private func finish(answer: String?) {
@@ -65,5 +67,6 @@ final class AgentSession {
         phase = .idle
         statusText = answer == nil ? "" : "Done"
         task = nil
+        app?.arbiter.endTask()
     }
 }

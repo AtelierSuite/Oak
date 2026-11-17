@@ -15,6 +15,8 @@ struct BrowserScreen: View {
                 .overlay(alignment: .top) { LoadingBar(progress: app.browser.estimatedProgress,
                                                        isLoading: app.browser.isLoading) }
 
+            ControlOverlay()
+
             VStack(spacing: 8) {
                 if let answer = app.session.finalAnswer {
                     AnswerCard(markdown: answer,
