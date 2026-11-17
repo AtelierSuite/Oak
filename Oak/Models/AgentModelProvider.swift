@@ -30,12 +30,17 @@ nonisolated struct ProviderCapabilities: Sendable, Hashable {
     var supportsEffort: Bool
     /// Whether the provider prefers compact page snapshots (small context windows).
     var prefersCompactSnapshots: Bool
+    /// The provider trims old tool results itself (Claude server-side context editing), so the
+    /// session must not rewrite history: preserved thinking rejects edited prefixes (#8).
+    var managesContextServerSide: Bool
 
-    init(supportsImages: Bool, contextTokens: Int, supportsEffort: Bool, prefersCompactSnapshots: Bool = false) {
+    init(supportsImages: Bool, contextTokens: Int, supportsEffort: Bool, prefersCompactSnapshots: Bool = false,
+         managesContextServerSide: Bool = false) {
         self.supportsImages = supportsImages
         self.contextTokens = contextTokens
         self.supportsEffort = supportsEffort
         self.prefersCompactSnapshots = prefersCompactSnapshots
+        self.managesContextServerSide = managesContextServerSide
     }
 }
 

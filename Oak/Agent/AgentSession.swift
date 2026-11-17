@@ -144,7 +144,9 @@ final class AgentSession {
                 return
             }
             stepCount += 1
-            hygiene.apply(to: &conversation, toolNames: toolNames)
+            if !provider.capabilities.managesContextServerSide {
+                hygiene.apply(to: &conversation, toolNames: toolNames)
+            }
 
             let turn: Turn
             do {
