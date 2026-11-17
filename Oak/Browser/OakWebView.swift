@@ -13,6 +13,29 @@ final class OakWebView: WKWebView {
         isUserInputLocked ? nil : super.hitTest(point)
     }
 
+    // Real user events are dropped while locked; synthesized ones (#5) pass.
+    private var dropsUserInput: Bool { isUserInputLocked && !isSynthesizing }
+
+    override func keyDown(with event: NSEvent) {
+        if dropsUserInput { return }
+        super.keyDown(with: event)
+    }
+
+    override func keyUp(with event: NSEvent) {
+        if dropsUserInput { return }
+        super.keyUp(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if dropsUserInput { return }
+        super.mouseDown(with: event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if dropsUserInput { return }
+        super.rightMouseDown(with: event)
+    }
+
     override func scrollWheel(with event: NSEvent) {
         if isUserInputLocked, !isSynthesizing { return }
         super.scrollWheel(with: event)

@@ -15,7 +15,15 @@ enum Fixtures {
         guard let url = bundle.url(forResource: name, withExtension: "html") else {
             throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: name])
         }
-        return try String(contentsOf: url, encoding: .utf8)
+        var html = try String(contentsOf: url, encoding: .utf8)
+        // Inline vendored scripts (fixtures are loaded from a string, not from files).
+        for script in ["react.production.min.js", "react-dom.production.min.js"] {
+            let tag = "<script src=\"vendor/\(script)\"></script>"
+            guard html.contains(tag),
+                  let jsURL = bundle.url(forResource: (script as NSString).deletingPathExtension, withExtension: "js") else { continue }
+            html = html.replacingOccurrences(of: tag, with: "<script>" + (try String(contentsOf: jsURL, encoding: .utf8)) + "</script>")
+        }
+        return html
     }
 
     static let baseURL = URL(string: "https://fixture.test/")!

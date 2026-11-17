@@ -71,6 +71,15 @@ final class BrowserEngine: NSObject {
     @ObservationIgnored let bridge: JSBridge
     @ObservationIgnored let events = NavigationEventHub()
     @ObservationIgnored private(set) lazy var observer = PageObserver(engine: self)
+    /// Clicks and keys. macOS uses native `NSEvent`s (trusted); iOS uses JS events (#5).
+    @ObservationIgnored private(set) lazy var input: any InputDriver = Self.makeInputDriver(self)
+
+    static func makeInputDriver(_ engine: BrowserEngine, native: Bool = true) -> any InputDriver {
+        #if os(macOS)
+        if native { return MacNativeInputDriver(engine: engine) }
+        #endif
+        return JSInputDriver(engine: engine)
+    }
 
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var dialogCompletion: ((Bool, String?) -> Void)?
