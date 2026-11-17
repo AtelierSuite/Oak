@@ -52,8 +52,33 @@ final class AppModel {
         await providerResolver?()
     }
 
-    /// The system prompt for the current task.
-    var systemPrompt: String { SystemPrompt.text }
+    /// The system prompt: the stable main prompt, then the skills index as a separate block
+    /// (its own cache breakpoint for Claude, #8/#12).
+    var systemPrompt: String {
+        guard let index = skills.promptIndex else { return SystemPrompt.text }
+        return SystemPrompt.text + ClaudeRequestBuilder.systemSectionBreak + index
+    }
+
+    /// Runs `/name args` (#12, #13).
+    func runSkill(_ name: String, arguments: String) {
+        guard let skill = skills.skill(named: name), skill.enabled else {
+            session.finalAnswer = "⚠️ No enabled skill named \(name)."
+            return
+        }
+        session.start(prompt: SkillStore.invocationMessage(skill, arguments: arguments), skill: skill,
+                      forceClaude: skill.model == .claude ? .skillRequiresClaude : nil)
+    }
+
+    /// Imports a skill opened with Oak ("Open in Oak", share sheet, drag and drop).
+    func importSkill(from url: URL) {
+        do {
+            let skill = try skills.importSkill(from: url, mode: .replace)
+            session.finalAnswer = "Imported the skill **/\(skill.name)**."
+        } catch {
+            skills.lastImportError = error.localizedDescription
+            session.finalAnswer = "⚠️ " + error.localizedDescription
+        }
+    }
 
     func focusPrompt(prefill: String? = nil) {
         if let prefill { promptText = prefill }

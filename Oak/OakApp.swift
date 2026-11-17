@@ -8,6 +8,9 @@ struct OakApp: App {
         WindowGroup {
             BrowserScreen()
                 .environment(app)
+                .onOpenURL { url in
+                    if url.isFileURL { app.importSkill(from: url) }
+                }
         }
         #if os(macOS)
         .defaultSize(width: 1100, height: 780)
