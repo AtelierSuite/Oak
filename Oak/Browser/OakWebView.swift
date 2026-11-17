@@ -1,0 +1,49 @@
+import WebKit
+
+/// Our `WKWebView` subclass. `ControlArbiter` (#6) locks user input through it.
+final class OakWebView: WKWebView {
+    /// When true, user input is blocked (the agent has control). Programmatic JS and the
+    /// macOS native input path in `InputDriver` still work.
+    var isUserInputLocked = false {
+        didSet { userInputLockChanged() }
+    }
+
+    #if os(macOS)
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        isUserInputLocked ? nil : super.hitTest(point)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        if isUserInputLocked, !isSynthesizing { return }
+        super.scrollWheel(with: event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if isUserInputLocked, !isSynthesizing { return false }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        isUserInputLocked ? [] : super.draggingEntered(sender)
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        isUserInputLocked ? false : super.performDragOperation(sender)
+    }
+
+    /// Set while `InputDriver` sends native events, so the lock lets them through.
+    var isSynthesizing = false
+
+    private func userInputLockChanged() {
+        if isUserInputLocked, window?.firstResponder === self || (window?.firstResponder as? NSView)?.isDescendant(of: self) == true {
+            window?.makeFirstResponder(nil)
+        }
+    }
+    #else
+    private func userInputLockChanged() {
+        isUserInteractionEnabled = !isUserInputLocked
+        allowsLinkPreview = !isUserInputLocked
+        if isUserInputLocked { endEditing(true) }
+    }
+    #endif
+}

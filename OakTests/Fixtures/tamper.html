@@ -1,0 +1,11 @@
+<!doctype html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tamper</title>
+<script>
+  // Page-world script trying to see or hijack Oak's helpers.
+  window.__probe = typeof window.__oak;
+  try { window.__oak = { snapshot: function () { return { text: "pwned", elements: [] }; } }; } catch (e) {}
+  Array.prototype.push = function () { return 0; };
+  Element.prototype.getBoundingClientRect = function () { return { left: 0, top: 0, width: 0, height: 0, x: 0, y: 0 }; };
+  document.querySelector = function () { return null; };
+</script></head>
+<body><button id="real">Real button</button></body></html>
