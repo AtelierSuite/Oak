@@ -10,10 +10,24 @@ struct OakApp: App {
                 .environment(app)
         }
         #if os(macOS)
+        .defaultSize(width: 1100, height: 780)
+        #endif
+        .commands {
+            CommandGroup(after: .textEditing) {
+                Button("Focus Prompt Bar") { app.focusPrompt() }
+                    .keyboardShortcut("l", modifiers: .command)
+                Button("Stop Agent") { app.session.stop() }
+                    .keyboardShortcut(".", modifiers: .command)
+                    .disabled(!app.session.isRunning)
+            }
+        }
+        #if os(macOS)
         Settings {
-            Text("Settings")
-                .padding()
-                .environment(app)
+            NavigationStack {
+                SettingsView()
+            }
+            .frame(minWidth: 480, minHeight: 420)
+            .environment(app)
         }
         #endif
     }
