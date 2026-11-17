@@ -88,3 +88,80 @@ final class HandoffUITests: XCTestCase {
         XCTAssertFalse(app.buttons["handoffDone"].exists, "control was taken back")
     }
 }
+
+final class SkillsUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    private func promptField(_ app: XCUIApplication) -> XCUIElement {
+        app.textViews["promptField"].exists ? app.textViews["promptField"] : app.textFields["promptField"]
+    }
+
+    private func openSkills(_ app: XCUIApplication) {
+        app.buttons["menuButton"].tap()
+        let skills = app.buttons["menuSkills"]
+        XCTAssertTrue(skills.waitForExistence(timeout: 5))
+        skills.tap()
+    }
+
+    private func closeMenu(_ app: XCUIApplication) {
+        app.navigationBars.buttons.element(boundBy: 0).tap() // back
+        app.buttons["Done"].firstMatch.tap()
+    }
+
+    /// #13: import the sample skill, see it listed, toggle it off (gone from autocomplete),
+    /// run it via autocomplete, delete it.
+    @MainActor
+    func testImportToggleRunDelete() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-OakHarness", "skills"]
+        app.launch()
+
+        // Listed.
+        openSkills(app)
+        let row = app.buttons["skill-hello-oak"].exists ? app.buttons["skill-hello-oak"] : app.cells.containing(.staticText, identifier: "/hello-oak").firstMatch
+        XCTAssertTrue(app.staticTexts["/hello-oak"].waitForExistence(timeout: 10), "imported skill is listed")
+
+        // Toggle off → not in autocomplete.
+        let toggle = app.switches["toggle-hello-oak"]
+        XCTAssertTrue(toggle.exists)
+        toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
+        closeMenu(app)
+        let field = promptField(app)
+        field.tap()
+        field.typeText("/hel")
+        XCTAssertFalse(app.buttons["suggestion-hello-oak"].waitForExistence(timeout: 2), "disabled skill is not suggested")
+        for _ in 0..<4 { field.typeText(XCUIKeyboardKey.delete.rawValue) }
+
+        // Toggle back on.
+        openSkills(app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
+        closeMenu(app)
+
+        // Run via autocomplete.
+        field.tap()
+        field.typeText("/hel")
+        let suggestion = app.buttons["suggestion-hello-oak"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        suggestion.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["commandChip"].waitForExistence(timeout: 3))
+        field.typeText("Hi")
+        app.buttons["submitButton"].tap()
+        let card = app.otherElements["answerCard"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'hello-oak ran with arguments: Hi'")).firstMatch.exists)
+
+        // Delete.
+        openSkills(app)
+        XCTAssertTrue(app.staticTexts["/hello-oak"].waitForExistence(timeout: 5))
+        app.staticTexts["/hello-oak"].swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        let confirm = app.buttons["Delete Skill"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        confirm.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["skillsEmptyState"].waitForExistence(timeout: 5), "skill deleted")
+        _ = row
+    }
+}

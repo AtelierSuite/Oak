@@ -3,7 +3,6 @@ import SwiftUI
 /// The main screen: a full-screen web view with a bottom bar (#3).
 struct BrowserScreen: View {
     @Environment(AppModel.self) private var app
-    @State private var showMenu = false
     @State private var showTranscript = false
     @State private var bottomChromeHeight: CGFloat = 0
 
@@ -24,7 +23,7 @@ struct BrowserScreen: View {
                                onDismiss: { app.session.finalAnswer = nil })
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                BottomBar(showMenu: $showMenu, showTranscript: $showTranscript)
+                BottomBar(showMenu: Bindable(app).isMenuPresented, showTranscript: $showTranscript)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
@@ -37,11 +36,18 @@ struct BrowserScreen: View {
             TranscriptPanel()
                 .environment(app)
         }
-        .sheet(isPresented: $showMenu) {
+        .sheet(isPresented: Bindable(app).isMenuPresented) {
             MenuSheet()
                 .environment(app)
         }
         .modifier(AgentPromptSheets())
+        #if os(macOS)
+        .dropDestination(for: URL.self) { urls, _ in
+            let skills = urls.filter { ["md", "markdown", "zip"].contains($0.pathExtension.lowercased()) || $0.hasDirectoryPath }
+            skills.forEach(app.importSkill)
+            return !skills.isEmpty
+        }
+        #endif
         .onExitCommandIfAvailable { if app.session.isRunning { app.session.stop() } }
         .task {
             if app.browser.url == nil { app.browser.loadWelcomePage() }
