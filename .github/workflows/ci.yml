@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    # TODO: GitHub-hosted runners may not have Xcode 27 yet. The job checks and skips
+    # with a notice instead of failing when it isn't installed.
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27
+        id: xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then
+            echo "::notice::Xcode 27 is not installed on this runner; skipping build."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          else
+            sudo xcode-select -s "$XCODE"
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build macOS
+        if: steps.xcode.outputs.available == 'true'
+        run: xcodebuild -scheme Oak -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+      - name: Build iOS
+        if: steps.xcode.outputs.available == 'true'
+        run: xcodebuild -scheme Oak -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Unit tests (iOS Simulator)
+        if: steps.xcode.outputs.available == 'true'
+        run: |
+          SIM=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS-27" in k for x in v if "iPhone" in x["name"]))')
+          xcodebuild -scheme Oak -destination "id=$SIM" test -only-testing:OakTests

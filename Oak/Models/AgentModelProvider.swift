@@ -1,0 +1,125 @@
+import Foundation
+
+/// Identifies a model provider.
+nonisolated enum ProviderID: Sendable, Hashable, Codable, CustomStringConvertible {
+    enum AppleVariant: String, Sendable, Hashable, Codable {
+        case onDevice
+        case privateCloud
+    }
+
+    case apple(AppleVariant)
+    case claude
+    /// Scripted providers used by tests and fixtures.
+    case mock(String)
+
+    var description: String {
+        switch self {
+        case .apple(.onDevice): "Apple on-device"
+        case .apple(.privateCloud): "Apple Private Cloud"
+        case .claude: "Claude"
+        case .mock(let name): "Mock (\(name))"
+        }
+    }
+
+    var isApple: Bool { if case .apple = self { true } else { false } }
+}
+
+nonisolated struct ProviderCapabilities: Sendable, Hashable {
+    var supportsImages: Bool
+    var contextTokens: Int
+    var supportsEffort: Bool
+    /// Whether the provider prefers compact page snapshots (small context windows).
+    var prefersCompactSnapshots: Bool
+
+    init(supportsImages: Bool, contextTokens: Int, supportsEffort: Bool, prefersCompactSnapshots: Bool = false) {
+        self.supportsImages = supportsImages
+        self.contextTokens = contextTokens
+        self.supportsEffort = supportsEffort
+        self.prefersCompactSnapshots = prefersCompactSnapshots
+    }
+}
+
+nonisolated enum Availability: Sendable, Hashable {
+    case available
+    case unavailable(reason: String)
+
+    var isAvailable: Bool { self == .available }
+}
+
+nonisolated enum StopReason: String, Sendable, Hashable, Codable {
+    case endTurn
+    case toolUse
+    case maxTokens
+    case pauseTurn
+    case refusal
+    case stopSequence
+    case other
+}
+
+nonisolated struct TokenUsage: Sendable, Hashable, Codable {
+    var inputTokens: Int = 0
+    var outputTokens: Int = 0
+    var cacheReadInputTokens: Int = 0
+    var cacheCreationInputTokens: Int = 0
+
+    static func + (a: TokenUsage, b: TokenUsage) -> TokenUsage {
+        TokenUsage(inputTokens: a.inputTokens + b.inputTokens,
+                   outputTokens: a.outputTokens + b.outputTokens,
+                   cacheReadInputTokens: a.cacheReadInputTokens + b.cacheReadInputTokens,
+                   cacheCreationInputTokens: a.cacheCreationInputTokens + b.cacheCreationInputTokens)
+    }
+}
+
+/// Events streamed by a provider for one model turn.
+nonisolated enum ProviderEvent: Sendable, Hashable {
+    case textDelta(String)
+    case thinkingSummary(String)
+    case toolCall(ToolCall)
+    /// A provider-specific block that belongs to the assistant message, in order.
+    case opaque(OpaqueBlock)
+    case turnEnded(StopReason)
+    case usage(TokenUsage)
+}
+
+nonisolated enum ProviderError: Error, Sendable, Hashable, LocalizedError {
+    case unavailable(String)
+    case contextOverflow
+    case guardrailViolation(String)
+    case unsupportedLanguage
+    case rateLimited(retryAfter: TimeInterval?)
+    case authentication(String)
+    case badRequest(String)
+    case refusal(category: String?)
+    case server(status: Int, message: String)
+    case network(String)
+    case invalidResponse(String)
+    case cancelled
+
+    var errorDescription: String? {
+        switch self {
+        case .unavailable(let r): "Model unavailable: \(r)"
+        case .contextOverflow: "The conversation is too long for this model."
+        case .guardrailViolation(let m): "The model's safety guardrails blocked this request. \(m)"
+        case .unsupportedLanguage: "The model doesn't support this language."
+        case .rateLimited: "Rate limited by the model provider."
+        case .authentication(let m): "Check your API key. \(m)"
+        case .badRequest(let m): m
+        case .refusal(let c): "The model declined to continue" + (c.map { " (\($0))." } ?? ".")
+        case .server(let s, let m): "Server error \(s): \(m)"
+        case .network(let m): "Network error: \(m)"
+        case .invalidResponse(let m): "Invalid response: \(m)"
+        case .cancelled: "Cancelled."
+        }
+    }
+}
+
+/// A model the agent can run on. Apple's model is adapted through the Foundation Models
+/// framework (#9); Claude through our own Messages API client (#8).
+protocol AgentModelProvider: Sendable {
+    var id: ProviderID { get }
+    var capabilities: ProviderCapabilities { get }
+    func isAvailable() async -> Availability
+    func respond(to conversation: AgentConversation,
+                 tools: [ToolSpec],
+                 system: String) -> AsyncThrowingStream<ProviderEvent, Error>
+}

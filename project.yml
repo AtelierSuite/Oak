@@ -1,0 +1,84 @@
+name: Oak
+options:
+  bundleIdPrefix: com.example # TODO: replace with the real bundle ID prefix before release
+  deploymentTarget:
+    iOS: "27.0"
+    macOS: "27.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    CODE_SIGN_STYLE: Manual # TODO: switch to Automatic with the real team for release
+    CODE_SIGN_IDENTITY: "-"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Oak:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: Oak
+        type: syncedFolder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.oak # TODO: real bundle ID
+        PRODUCT_NAME: Oak
+        CODE_SIGN_IDENTITY: "-" # ad-hoc for development; TODO: real team/identity for release
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Oak
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown"
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Config/Oak-macOS.entitlements
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_HARDENED_RUNTIME: YES
+  OakTests:
+    type: bundle.unit-test
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: OakTests
+        type: syncedFolder
+    dependencies:
+      - target: Oak
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.oak.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Oak.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Oak"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        "TEST_HOST[sdk=macosx*]": "$(BUILT_PRODUCTS_DIR)/Oak.app/Contents/MacOS/Oak"
+  OakUITests:
+    type: bundle.ui-testing
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: OakUITests
+        type: syncedFolder
+    dependencies:
+      - target: Oak
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.oak.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Oak
+schemes:
+  Oak:
+    build:
+      targets:
+        Oak: all
+        OakTests: [test]
+        OakUITests: [test]
+    test:
+      gatherCoverageData: false
+      targets:
+        - OakTests
+        - name: OakUITests
+          skipped: false
+    run:
+      config: Debug
