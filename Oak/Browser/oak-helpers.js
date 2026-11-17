@@ -752,12 +752,78 @@
     return h;
   }
 
+  // MARK: Secrets (#11) ---------------------------------------------------------
+  // The secret arrives as a callAsyncJavaScript argument and is never returned.
+
+  function secretTargetInfo(ref) {
+    const el = resolve(ref);
+    if (!el) { return { ok: false, error: "No element with ref " + ref + " (take a new snapshot)" }; }
+    const editable = editableOf(el);
+    if (!editable || editable.isContentEditable) { return { ok: false, error: "Element " + ref + " is not a text input" }; }
+    return { ok: true, host: location.host, type: (editable.getAttribute("type") || "text").toLowerCase() };
+  }
+
+  function fillSecret(ref, secret, submitRef, expectedHost) {
+    if (location.host !== expectedHost) { return { ok: false, error: "The page changed before the secret could be filled" }; }
+    const target = resolve(ref);
+    const el = target && editableOf(target);
+    if (!el || el.isContentEditable) { return { ok: false, error: "The input is no longer on the page" }; }
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+    el.focus({ preventScroll: true });
+    el.setAttribute("data-oak-secret", "");
+    if (el.select) { el.select(); }
+    const doc = el.ownerDocument;
+    let ok = false;
+    try { ok = doc.execCommand("insertText", false, secret); } catch (e) { ok = false; }
+    if (!ok || el.value !== secret) { nativeSetValue(el, secret); }
+    let submitted = false;
+    if (submitRef) {
+      const btn = resolve(submitRef);
+      if (btn) {
+        const r = click({ ref: submitRef }, "left", 1);
+        submitted = !!r.ok;
+        if (!submitted && typeof btn.click === "function") { btn.click(); submitted = true; }
+      }
+    }
+    secret = null;
+    return { ok: true, submitted };
+  }
+
+  // Whether a filled secret is on the page, and whether `ref` contains one (or is inside its form).
+  function secretGuard(ref) {
+    const filled = [];
+    const scan = (root) => {
+      for (const el of root.querySelectorAll("[data-oak-secret]")) {
+        if ((el.value || el.textContent || "").length > 0) { filled.push(el); }
+      }
+      for (const host of root.querySelectorAll("*")) { if (host.shadowRoot) { scan(host.shadowRoot); } }
+    };
+    scan(document);
+    for (const f of document.querySelectorAll("iframe")) { try { if (f.contentDocument) { scan(f.contentDocument); } } catch (e) {} }
+    const out = { hasSecret: filled.length > 0, targetContainsSecret: false, visibleNonPassword: false };
+    for (const el of filled) {
+      const isPassword = (el.getAttribute("type") || "").toLowerCase() === "password";
+      if (!isPassword && inViewport(rectOf(el))) { out.visibleNonPassword = true; }
+    }
+    if (ref) {
+      const t = resolve(ref);
+      if (t) {
+        out.targetContainsSecret = filled.some(el => isAncestorOrSelf(t, el) || (el.form && (t === el.form || isAncestorOrSelf(t, el.form))));
+      }
+    } else {
+      // Page-level read: innerText skips input values, but contenteditable secrets would show.
+      out.targetContainsSecret = filled.some(el => el.isContentEditable);
+    }
+    return out;
+  }
+
   Object.defineProperty(window, "__oak", {
     value: Object.freeze({
       version: 1,
       refFor, resolve, rectOf, inViewport, accessibleName, implicitRole, isSecretField,
       deepActiveElement, deepQuery, snapshot, readText, checkAny, elementAtPoint, clip,
       prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, describe,
+      secretTargetInfo, fillSecret, secretGuard,
     }),
     writable: false, configurable: false, enumerable: false,
   });

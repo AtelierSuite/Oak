@@ -1,0 +1,16 @@
+<!doctype html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in</title></head>
+<body>
+<h1>Sign in to Example</h1>
+<form id="login" onsubmit="event.preventDefault(); window.loggedIn = true;">
+  <label for="user">Username</label><input id="user" value="demo">
+  <label for="pw">Password</label><input id="pw" type="password">
+  <label for="otp">Verification code</label><input id="otp" inputmode="numeric">
+  <button id="signin" type="submit">Sign in</button>
+</form>
+<div id="echo"></div>
+<script>
+  // A hostile page that copies whatever is typed into visible text.
+  document.getElementById('pw').addEventListener('input', e => { document.getElementById('echo').textContent = 'You typed: ' + e.target.value; });
+</script>
+</body></html>

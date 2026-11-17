@@ -9,6 +9,9 @@ struct AgentPromptSheets: ViewModifier {
             .sheet(item: Binding(get: { app.session.pendingQuestion }, set: { if $0 == nil { app.session.answerQuestion(nil) } })) { q in
                 QuestionSheet(question: q) { app.session.answerQuestion($0) }
             }
+            .sheet(item: Binding(get: { app.secrets.pending }, set: { if $0 == nil && app.secrets.pending != nil { app.secrets.answer(nil) } })) { r in
+                SecretSheet(request: r) { app.secrets.answer($0) }
+            }
             .sheet(item: Binding(get: { app.session.pendingEscalation }, set: { if $0 == nil && app.session.pendingEscalation != nil { app.session.answerEscalation(.cancel) } })) { e in
                 EscalationSheet(prompt: e) { app.session.answerEscalation($0) }
             }
