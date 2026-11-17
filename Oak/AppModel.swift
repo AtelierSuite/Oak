@@ -48,6 +48,7 @@ final class AppModel {
         self.secrets = SecretVault(browser: browser, redactor: session.redactor)
         session.app = self
         session.registry.gates.append(SecretTools.gate(app: self))
+        session.registry.gates.append(Guardrails.clickGate(app: self))
         handoff.onWaitingChanged = { [weak session] waiting in session?.setWaitingForUser(waiting) }
         router.askUser = { [weak session] reason, host in
             await session?.askToEscalate(reason, host: host) ?? .cancel

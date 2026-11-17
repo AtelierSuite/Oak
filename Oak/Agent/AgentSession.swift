@@ -76,6 +76,7 @@ final class AgentSession {
     @ObservationIgnored private var progressStall: String?
     @ObservationIgnored private var escalationRequested = false
     @ObservationIgnored private var forceClaudeReason: ModelRouter.Reason?
+    @ObservationIgnored private var warnedBudget = false
 
     var isRunning: Bool { task != nil }
 
@@ -103,6 +104,7 @@ final class AgentSession {
         guard !prompt.isEmpty, !isRunning else { return }
         forceClaudeReason = forceClaude
         activeSkill = skill
+        warnedBudget = false
         escalationRequested = false
         escalationOutcome = nil
         transcript.clear()
@@ -121,6 +123,12 @@ final class AgentSession {
             maxDuration = .seconds(app.settings.maxDurationMinutes * 60)
             app.browser.resetVisitedHosts()
             app.secrets.taskHost = app.browser.url?.host()
+            if let skill, !skill.allowedDomains.isEmpty {
+                app.browser.navigationGate = Guardrails.domainGate(allowed: skill.allowedDomains, skill: skill.name)
+                transcript.append(.notice("/\(skill.name) is limited to \(skill.allowedDomains.joined(separator: ", "))."))
+            } else {
+                app.browser.navigationGate = nil
+            }
             app.arbiter.beginTask()
         }
         task = Task { [weak self] in
@@ -137,8 +145,18 @@ final class AgentSession {
         transcript.append(.notice("Stopped by the user."))
         phase = .idle
         statusText = "Stopped"
+        recordVisitedHosts()
+        app?.browser.navigationGate = nil
         app?.secrets.endTask()
         app?.arbiter.endTask()
+    }
+
+    /// The transcript records every host visited during the task (#15).
+    private func recordVisitedHosts() {
+        guard let hosts = app?.browser.visitedHosts, !hosts.isEmpty else { return }
+        var unique: [String] = []
+        for h in hosts where !unique.contains(h) { unique.append(h) }
+        transcript.append(.notice("Visited: " + unique.joined(separator: ", ")))
     }
 
     /// Waits for the running task to finish (tests).
@@ -180,6 +198,13 @@ final class AgentSession {
             }
             if !provider.capabilities.managesContextServerSide {
                 hygiene.apply(to: &conversation, toolNames: toolNames)
+            }
+            // App-level instructions go in system messages, never user turns, so page content
+            // can't impersonate them (#15).
+            if maxSteps - stepCount == 3, conversation.messages.last?.role == .user, !warnedBudget {
+                warnedBudget = true
+                conversation.append(AgentMessage(role: .system, content: [.text(
+                    "Budget nearly exhausted: 3 steps left. Finish the task or wrap up with what you have.")]))
             }
 
             let turn: Turn
@@ -509,6 +534,8 @@ final class AgentSession {
 
     private func end() {
         task = nil
+        recordVisitedHosts()
+        app?.browser.navigationGate = nil
         answerPendingPrompts()
         app?.secrets.endTask()
         app?.arbiter.endTask()
@@ -582,6 +609,14 @@ final class AgentSession {
         transcript.append(.notice(approved ? "You approved the action." : "You declined the action."))
         confirmationContinuation?.resume(returning: approved)
         confirmationContinuation = nil
+    }
+
+    /// Uses up a recent confirm_action approval (valid for the next few steps), for the #15 click
+    /// backstop. Returns whether one was available.
+    func consumeApproval() -> Bool {
+        guard let step = lastApprovedConfirmationStep, stepCount - step <= 3 else { return false }
+        lastApprovedConfirmationStep = nil
+        return true
     }
 
     /// The phase while a handoff is in progress (#10).

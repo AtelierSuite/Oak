@@ -215,7 +215,10 @@ enum BrowserTools {
         // Reserved names used by the bridge.
         args["fn"] = nil
         let value = try await b.bridge.evaluate(try input.requiredString("script"), args: args)
-        return .text(pageContent(JSBridge.truncatedJSON(value), source: b.url?.absoluteString ?? ""))
+        // Never hand tokens to the model (#15).
+        let (text, redacted) = Redactor.redactTokens(JSBridge.truncatedJSON(value))
+        let note = redacted ? "\n(Token-like values were redacted.)" : ""
+        return .text(pageContent(text, source: b.url?.absoluteString ?? "") + note)
     }
 
     static let waitFor = ClosureTool(ToolSpec(
