@@ -1,0 +1,7 @@
+<!doctype html><html><head><title>Results</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:16px 16px 80px;color:#222}
+nav a{margin-right:12px} button,input,select{font-size:16px;margin:4px 0;padding:6px}
+.card{border:1px solid #ddd;border-radius:10px;padding:12px;margin:10px 0}
+</style></head><body><h1>Results</h1><ol id="r"></ol><script>const P={'blue-mug':{name:'Blue Mug',price:'$12.00'},'red-mug':{name:'Red Mug',price:'$11.00'},'green-teapot':{name:'Green Teapot',price:'$34.50'},'white-plate':{name:'White Plate',price:'$8.25'},'blue-bowl':{name:'Blue Bowl',price:'$9.75'}};const q=(new URLSearchParams(location.search).get('q')||'').toLowerCase();
+for(const [id,p] of Object.entries(P)){if(p.name.toLowerCase().includes(q)||q.split(' ').some(w=>w&&p.name.toLowerCase().includes(w))){const li=document.createElement('li');li.innerHTML='<a href="product?id='+id+'">'+p.name+'</a> — '+p.price;document.getElementById('r').append(li)}}
+if(!document.getElementById('r').children.length)document.getElementById('r').outerHTML='<p>No results</p>';</script></body></html>

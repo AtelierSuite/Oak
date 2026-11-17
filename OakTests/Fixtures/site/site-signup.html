@@ -1,0 +1,6 @@
+<!doctype html><html><head><title>Sign up</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:16px 16px 80px;color:#222}
+nav a{margin-right:12px} button,input,select{font-size:16px;margin:4px 0;padding:6px}
+.card{border:1px solid #ddd;border-radius:10px;padding:12px;margin:10px 0}
+</style></head><body><h1>Create account</h1><form id="f"><label for="e">Email</label><input id="e" type="email" required><br><label><input type="checkbox" id="t" required> I agree to the terms</label><br><button type="submit">Create account</button></form><p id="r"></p>
+<script>document.getElementById('f').onsubmit=e=>{e.preventDefault();window.signedUp=document.getElementById('e').value;document.getElementById('r').textContent='Account created'};</script></body></html>

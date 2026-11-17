@@ -1,0 +1,9 @@
+<!doctype html><html><head><title>Checkout</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:16px 16px 80px;color:#222}
+nav a{margin-right:12px} button,input,select{font-size:16px;margin:4px 0;padding:6px}
+.card{border:1px solid #ddd;border-radius:10px;padding:12px;margin:10px 0}
+</style></head><body><h1>Checkout</h1><div id="s1"><h2>Shipping</h2><label><input type="radio" name="ship" value="standard"> Standard (free)</label><label><input type="radio" name="ship" value="express"> Express ($9)</label><br>
+<label for="country">Country</label><select id="country"><option>United States</option><option>Canada</option><option>Japan</option><option>Germany</option></select><br><button id="next">Continue to payment</button></div>
+<div id="s2" hidden><h2>Payment</h2><p>Card on file •••• 4242</p><button id="place">Place order</button></div><div id="done" hidden><h1 id="order-number">Order #10042 confirmed</h1></div>
+<script>let ship=null;document.getElementById('next').onclick=()=>{const r=document.querySelector('input[name=ship]:checked');if(!r){alert('Choose a shipping method');return}ship=r.value;document.getElementById('s1').hidden=true;document.getElementById('s2').hidden=false};
+document.getElementById('place').onclick=()=>{localStorage.setItem('order',JSON.stringify({ship,country:document.getElementById('country').value,cart:JSON.parse(localStorage.getItem('cart')||'{}')}));document.getElementById('s2').hidden=true;document.getElementById('done').hidden=false};</script></body></html>

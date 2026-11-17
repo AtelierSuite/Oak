@@ -1,0 +1,8 @@
+<!doctype html><html><head><title>Sign in</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:16px 16px 80px;color:#222}
+nav a{margin-right:12px} button,input,select{font-size:16px;margin:4px 0;padding:6px}
+.card{border:1px solid #ddd;border-radius:10px;padding:12px;margin:10px 0}
+</style></head><body><h1>Sign in</h1><form id="f"><label for="u">Username</label><input id="u" autocomplete="username"><br>
+<label for="p">Password</label><input id="p" type="password"><br><button type="submit">Sign in</button></form><p id="msg"></p>
+<script>document.getElementById('f').onsubmit=e=>{e.preventDefault();const ok=document.getElementById('u').value==='demo'&&document.getElementById('p').value==='demo';
+if(ok){document.body.innerHTML='<h1 id="welcome">Welcome, demo</h1>';sessionStorage.setItem('user','demo')}else{document.getElementById('msg').textContent='Wrong username or password'}};</script></body></html>

@@ -1,0 +1,5 @@
+<!doctype html><html><head><title>Verify</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:16px 16px 80px;color:#222}
+nav a{margin-right:12px} button,input,select{font-size:16px;margin:4px 0;padding:6px}
+.card{border:1px solid #ddd;border-radius:10px;padding:12px;margin:10px 0}
+</style></head><body><h1>Security check</h1><p>Press the button to continue.</p><button id="verify" onclick="if(event.isTrusted){const p=document.createElement('p');p.id='verified';p.textContent='Verified';document.body.append(p)}else{document.getElementById('note').textContent='Please press the button yourself'}">Verify</button><p id="note"></p></body></html>
