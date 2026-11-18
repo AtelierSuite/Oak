@@ -20,9 +20,10 @@ final class OakUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10), "submitting calls AgentSession.start and shows an answer")
 
         app.buttons["menuButton"].tap()
-        XCTAssertTrue(app.buttons["menuSkills"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["menuSettings"].exists)
-        XCTAssertTrue(app.buttons["Reload"].exists)
+        // Menu items surface as cells without their identifiers; match by label.
+        XCTAssertTrue(app.descendants(matching: .any)["Skills"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Settings"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Reload"].firstMatch.exists)
     }
 }
 
@@ -100,13 +101,12 @@ final class SkillsUITests: XCTestCase {
 
     private func openSkills(_ app: XCUIApplication) {
         app.buttons["menuButton"].tap()
-        let skills = app.buttons["menuSkills"]
+        let skills = app.descendants(matching: .any)["Skills"].firstMatch
         XCTAssertTrue(skills.waitForExistence(timeout: 5))
         skills.tap()
     }
 
     private func closeMenu(_ app: XCUIApplication) {
-        app.navigationBars.buttons.element(boundBy: 0).tap() // back
         app.buttons["menuDone"].firstMatch.tap()
     }
 

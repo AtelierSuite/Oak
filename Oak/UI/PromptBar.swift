@@ -1,86 +1,21 @@
 import SwiftUI
 
-/// The bottom bar: prompt bar + menu button, with a one-line status under it (#3).
-/// On iOS it collapses into a slim pill while the page scrolls down, like Safari.
-struct BottomBar: View {
-    @Environment(AppModel.self) private var app
-    @Binding var showMenu: Bool
-    @Binding var showTranscript: Bool
-
-    private var collapsed: Bool {
-        app.browser.isScrollingDown && !app.session.isRunning && !app.promptIsFocused
-    }
-
-    var body: some View {
-        Group {
-            if collapsed {
-                CollapsedPill()
-                    .onTapGesture { withAnimation(.snappy) { app.browser.resetScrollCollapse() } }
-                    .transition(.scale(scale: 0.8, anchor: .bottom).combined(with: .opacity))
-            } else {
-                VStack(spacing: 6) {
-                    SlashAutocompleteHost()
-                    HStack(spacing: 8) {
-                        PromptBar()
-                        MenuButton(showMenu: $showMenu)
-                    }
-                    StatusLine(showTranscript: $showTranscript)
-                }
-                .transition(.opacity)
-            }
-        }
-        .animation(.snappy, value: collapsed)
-    }
-}
-
-/// The slim pill shown while scrolling: the current host or the agent status.
-private struct CollapsedPill: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        HStack(spacing: 6) {
-            StatusGlyph(phase: app.session.phase)
-                .font(.caption)
-            Text(app.browser.url?.host() ?? "Oak")
-                .font(.footnote.weight(.medium))
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .glassEffect(.regular, in: .capsule)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Shows the prompt bar")
-        .accessibilityIdentifier("collapsedPill")
-    }
-}
-
-/// The prompt bar: status glyph, text field, and submit/stop button.
+/// The prompt bar: text field and submit/stop button. Hosted in the window
+/// toolbar on macOS and in the bottom bar on iOS; the toolbar draws the glass.
 struct PromptBar: View {
     @Environment(AppModel.self) private var app
-    /// Hosted in the macOS window toolbar: single line, and the toolbar draws the glass.
-    var inToolbar = false
     @FocusState private var focused: Bool
-    @State private var showURL = false
 
     var body: some View {
         @Bindable var app = app
         HStack(alignment: .center, spacing: 8) {
-            StatusGlyph(phase: app.session.phase, provider: app.session.activeProvider)
-                .font(.body)
-                .frame(width: 24, height: 24)
-                .contentShape(.rect)
-                .onLongPressGesture { showURL = true }
-                .popover(isPresented: $showURL) { CurrentURLPopover() }
-                .accessibilityIdentifier("statusGlyph")
-
             if let command = app.selectedCommand {
                 CommandChip(name: command) { app.clearCommand() }
             }
             TextField(app.selectedCommand == nil ? "Ask Oak or type / for skills" : "Arguments (optional)",
-                      text: $app.promptText, axis: .vertical)
+                      text: $app.promptText)
                 .textFieldStyle(.plain)
-                .lineLimit(inToolbar ? 1...1 : 1...4)
+                .lineLimit(1)
                 .focused($focused)
                 .submitLabel(.go)
                 .onSubmit(submit)
@@ -104,29 +39,36 @@ struct PromptBar: View {
                 #endif
 
             if app.session.isRunning {
-                Button(role: .cancel) { app.session.stop() } label: {
-                    Image(systemName: "stop.circle.fill").font(.title2)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.red)
-                .keyboardShortcut(".", modifiers: .command)
-                .accessibilityLabel("Stop")
-                .accessibilityIdentifier("stopButton")
+                BarActionButton(systemImage: "stop.circle.fill", label: "Stop", size: Self.actionSize,
+                                action: { app.session.stop() })
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("stopButton")
             } else {
-                Button(action: submit) {
-                    Image(systemName: "arrow.up.circle.fill").font(.title2)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.tint)
-                .disabled(app.promptText.trimmingCharacters(in: .whitespaces).isEmpty && app.selectedCommand == nil)
-                .accessibilityLabel("Send")
-                .accessibilityIdentifier("submitButton")
+                BarActionButton(systemImage: "arrow.up.circle.fill", label: "Send", size: Self.actionSize,
+                                action: submit)
+                    .foregroundStyle(.tint)
+                    .disabled(app.promptText.trimmingCharacters(in: .whitespaces).isEmpty && app.selectedCommand == nil)
+                    .accessibilityIdentifier("submitButton")
             }
         }
-        .modifier(PromptBarChrome(inToolbar: inToolbar))
+        .padding(.leading, Self.leadingInset)
+        .padding(.trailing, Self.trailingInset)
         .onChange(of: focused) { _, f in app.promptIsFocused = f }
         .onChange(of: app.promptFocusRequest) { _, _ in focused = true }
     }
+
+    #if os(iOS)
+    /// Send/stop fill most of the bar's height on iOS so they're easy to hit. The bottom-bar
+    /// capsule is 48pt tall, so a 36pt button with a 2pt trailing inset (plus the item's own
+    /// padding) sits the same distance from the top, bottom and right edges.
+    private static let actionSize: CGFloat = 36
+    private static let trailingInset: CGFloat = 2
+    private static let leadingInset: CGFloat = 8
+    #else
+    private static let actionSize: CGFloat = 22
+    private static let trailingInset: CGFloat = 8
+    private static let leadingInset: CGFloat = 8
+    #endif
 
     private func moveSelection(_ delta: Int) -> KeyPress.Result {
         let count = app.slashSuggestions.count
@@ -148,43 +90,32 @@ struct PromptBar: View {
     }
 }
 
-/// Floating glass capsule on iOS; in the macOS toolbar the system supplies the background.
-private struct PromptBarChrome: ViewModifier {
-    let inToolbar: Bool
-
-    func body(content: Content) -> some View {
-        if inToolbar {
-            content
-                .padding(.horizontal, 8)
-        } else {
-            content
-                .padding(.leading, 12)
-                .padding(.trailing, 8)
-                .padding(.vertical, 8)
-                .frame(minHeight: 44)
-                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
-        }
-    }
-}
-
-/// The menu (⋯) button.
-private struct MenuButton: View {
-    @Binding var showMenu: Bool
+/// Send/Stop. Deliberately not a `Button`: a toolbar item containing a `Button` becomes that
+/// button as a whole, so the text field beside it never gets its taps (and a disabled Send
+/// swallows them all).
+private struct BarActionButton: View {
+    let systemImage: String
+    let label: String
+    let size: CGFloat
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        Button { showMenu = true } label: {
-            Image(systemName: "ellipsis")
-                .font(.body.weight(.semibold))
-                .frame(width: 44, height: 44)
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel("Menu")
-        .accessibilityIdentifier("menuButton")
+        Image(systemName: systemImage)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .opacity(isEnabled ? 1 : 0.4)
+            .contentShape(.circle)
+            .onTapGesture(perform: action)
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
     }
 }
 
-/// One line of agent progress under the bar. Tapping it opens the transcript.
+/// One line of agent progress at the top of the page. Tapping it opens the transcript.
 struct StatusLine: View {
     @Environment(AppModel.self) private var app
     @Binding var showTranscript: Bool
@@ -196,7 +127,7 @@ struct StatusLine: View {
                     Text(app.session.statusText.isEmpty ? "Show steps" : app.session.statusText)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    Image(systemName: "chevron.up")
+                    Image(systemName: "chevron.down")
                         .font(.caption2)
                 }
                 .font(.footnote)
@@ -212,29 +143,7 @@ struct StatusLine: View {
     }
 }
 
-/// Shows the current URL with a copy button (long-press on the status glyph).
-private struct CurrentURLPopover: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        let url = app.browser.url?.absoluteString ?? "about:blank"
-        VStack(alignment: .leading, spacing: 8) {
-            Text(app.browser.title.isEmpty ? "Current page" : app.browser.title)
-                .font(.headline)
-                .lineLimit(2)
-            Text(url)
-                .font(.footnote.monospaced())
-                .textSelection(.enabled)
-                .lineLimit(4)
-            Button("Copy URL", systemImage: "doc.on.doc") { Clipboard.copy(url) }
-        }
-        .padding()
-        .frame(maxWidth: 360)
-        .presentationCompactAdaptation(.popover)
-    }
-}
-
-/// Slash-command autocomplete above the bar (#13).
+/// Slash-command autocomplete next to the prompt bar (#13).
 struct SlashAutocompleteHost: View {
     @Environment(AppModel.self) private var app
 

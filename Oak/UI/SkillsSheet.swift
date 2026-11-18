@@ -85,7 +85,7 @@ struct SkillsSheet: View {
     }
 
     private func run(_ skill: Skill) {
-        app.isMenuPresented = false
+        app.presentedSheet = nil
         app.selectedCommand = skill.name
         app.focusPrompt(prefill: "")
     }
@@ -166,7 +166,7 @@ private struct SkillDetailView: View {
             List {
                 Section {
                     Button("Run /\(skill.name)", systemImage: "play.fill") {
-                        app.isMenuPresented = false
+                        app.presentedSheet = nil
                         app.selectedCommand = skill.name
                         app.focusPrompt(prefill: "")
                     }

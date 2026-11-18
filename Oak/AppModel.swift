@@ -27,8 +27,8 @@ final class AppModel {
     var promptError: String?
     /// The highlighted autocomplete row (keyboard navigation on Mac).
     var suggestionIndex = 0
-    /// The ⋯ menu sheet.
-    var isMenuPresented = false
+    /// The sheet opened from the ⋯ menu (Skills or Settings).
+    var presentedSheet: MenuSheet?
     /// Whether the prompt bar has keyboard focus.
     var promptIsFocused = false
     /// Incremented to ask the prompt bar to take focus (⌘L, "Run" on a skill).
