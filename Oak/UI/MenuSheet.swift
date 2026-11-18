@@ -1,42 +1,70 @@
 import SwiftUI
 
-/// The sheet behind the ⋯ button: Skills, Settings and simple browser actions (#3).
-struct MenuSheet: View {
+/// The sheets the ⋯ menu opens.
+enum MenuSheet: String, Identifiable {
+    case skills, settings
+    var id: String { rawValue }
+}
+
+/// The ⋯ menu (#3): page actions (locked while the agent has control), then Skills and Settings.
+struct BrowserMenu: View {
     @Environment(AppModel.self) private var app
+    #if os(macOS)
+    @Environment(\.openSettings) private var openSettings
+    #endif
+
+    var body: some View {
+        Menu {
+            let locked = app.session.isRunning
+            Section {
+                ControlGroup {
+                    Button("Back", systemImage: "chevron.backward") { Task { await app.browser.goBack() } }
+                        .disabled(!app.browser.canGoBack || locked)
+                    Button("Forward", systemImage: "chevron.forward") { Task { await app.browser.goForward() } }
+                        .disabled(!app.browser.canGoForward || locked)
+                    Button("Reload", systemImage: "arrow.clockwise") { Task { await app.browser.reload() } }
+                        .disabled(locked)
+                }
+                .controlGroupStyle(.compactMenu)
+                if let url = app.browser.url, url.scheme == "https" || url.scheme == "http" {
+                    ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                        .disabled(locked)
+                } else {
+                    Button("Share", systemImage: "square.and.arrow.up") {}
+                        .disabled(true)
+                }
+            }
+            Section {
+                Button("Skills", systemImage: "puzzlepiece.extension") { app.presentedSheet = .skills }
+                Button("Settings", systemImage: "gearshape") {
+                    #if os(macOS)
+                    openSettings()
+                    #else
+                    app.presentedSheet = .settings
+                    #endif
+                }
+            }
+        } label: {
+            Label("Menu", systemImage: "ellipsis")
+        }
+        .menuOrder(.fixed)
+        .accessibilityIdentifier("menuButton")
+    }
+}
+
+/// Skills or Settings, presented from the menu at the large detent only.
+struct MenuSheetContent: View {
     @Environment(\.dismiss) private var dismiss
+    let sheet: MenuSheet
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    NavigationLink {
-                        SkillsSheet()
-                    } label: {
-                        Label("Skills", systemImage: "puzzlepiece.extension")
-                    }
-                    .accessibilityIdentifier("menuSkills")
-                    NavigationLink {
-                        SettingsView()
-                    } label: {
-                        Label("Settings", systemImage: "gearshape")
-                    }
-                    .accessibilityIdentifier("menuSettings")
-                }
-
-                Section("Page") {
-                    let locked = app.session.isRunning
-                    Button("Back", systemImage: "chevron.backward") { run { await app.browser.goBack() } }
-                        .disabled(!app.browser.canGoBack || locked)
-                    Button("Forward", systemImage: "chevron.forward") { run { await app.browser.goForward() } }
-                        .disabled(!app.browser.canGoForward || locked)
-                    Button("Reload", systemImage: "arrow.clockwise") { run { await app.browser.reload() } }
-                        .disabled(locked)
-                    if let url = app.browser.url, url.scheme == "https" || url.scheme == "http" {
-                        ShareLink(item: url) { Label("Share Page", systemImage: "square.and.arrow.up") }
-                    }
+            Group {
+                switch sheet {
+                case .skills: SkillsSheet()
+                case .settings: SettingsView()
                 }
             }
-            .navigationTitle("Oak")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -48,15 +76,9 @@ struct MenuSheet: View {
             }
         }
         #if os(iOS)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         #else
-        .frame(minWidth: 420, minHeight: 460)
+        .frame(minWidth: 480, minHeight: 520)
         #endif
     }
-
-    private func run(_ action: @escaping @MainActor () async -> Void) {
-        dismiss()
-        Task { await action() }
-    }
 }
-

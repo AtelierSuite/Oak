@@ -66,9 +66,6 @@ final class BrowserEngine: NSObject {
     private(set) var pendingDialog: PendingDialog?
     var agentHandlesDialogs = false
 
-    /// True while the user scrolls the page down (the bottom bar collapses, like Safari).
-    private(set) var isScrollingDown = false
-
     /// Hosts visited during the current task (recorded for the transcript, #15).
     private(set) var visitedHosts: [String] = []
 
@@ -134,19 +131,6 @@ final class BrowserEngine: NSObject {
         observe(\.canGoBack)
         observe(\.canGoForward)
         syncState()
-        #if os(iOS)
-        observations.append(webView.scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] sv, change in
-            let old = change.oldValue?.y ?? 0, new = change.newValue?.y ?? 0
-            let tracking = sv.isTracking || sv.isDecelerating
-            MainActor.assumeIsolated { self?.scrollMoved(from: old, to: new, userDriven: tracking) }
-        })
-        #endif
-    }
-
-    private func scrollMoved(from old: CGFloat, to new: CGFloat, userDriven: Bool) {
-        guard userDriven, abs(new - old) > 2 else { return }
-        let down = new > old && new > 40
-        if down != isScrollingDown { isScrollingDown = down }
     }
 
     /// Tells WebKit how much of the bottom of the view the bar covers, so pages can scroll
@@ -157,9 +141,6 @@ final class BrowserEngine: NSObject {
         insets.bottom = height
         webView.obscuredContentInsets = insets
     }
-
-    /// Expands the bottom bar again (tap on the collapsed pill).
-    func resetScrollCollapse() { isScrollingDown = false }
 
     /// Loads the bundled welcome page as `about:blank`.
     func loadWelcomePage() {

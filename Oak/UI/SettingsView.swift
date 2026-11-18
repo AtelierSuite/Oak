@@ -21,9 +21,17 @@ struct SettingsView: View {
                 Toggle("Show thinking summaries in status", isOn: $settings.showThinkingSummaries)
             }
             PrivacySection()
-            Section("About") {
-                LabeledContent("Version", value: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "–"))")
-                Link("Source and docs", destination: URL(string: "https://github.com/AtelierSuite/Oak")!)
+            Section {
+                Link(destination: URL(string: "https://github.com/AtelierSuite/Oak")!) {
+                    HStack {
+                        Text("Source Code")
+                        Spacer()
+                        Text(verbatim: "AtelierSuite/Oak")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .tint(.primary)
+                .accessibilityIdentifier("sourceCodeLink")
             }
         }
         .formStyle(.grouped)

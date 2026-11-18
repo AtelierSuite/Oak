@@ -1,23 +1,22 @@
 import SwiftUI
 
-/// The main screen: a full-screen web view with a bottom bar on iOS (#3) and a window
-/// toolbar on macOS.
+/// The main screen: a full-screen web view with the prompt bar in the bottom toolbar on iOS
+/// (#3) and in the window toolbar on macOS. Agent progress sits at the top.
 struct BrowserScreen: View {
     @Environment(AppModel.self) private var app
     @State private var showTranscript = false
-    @State private var bottomChromeHeight: CGFloat = 0
+    #if os(iOS)
+    @State private var screenWidth: CGFloat = 0
+    #endif
 
     var body: some View {
         content
-        #if os(iOS)
-        .onChange(of: bottomChromeHeight) { _, h in app.browser.setBottomObscuredInset(h) }
-        #endif
         .sheet(isPresented: $showTranscript) {
             TranscriptPanel()
                 .environment(app)
         }
-        .sheet(isPresented: Bindable(app).isMenuPresented) {
-            MenuSheet()
+        .sheet(item: Bindable(app).presentedSheet) { sheet in
+            MenuSheetContent(sheet: sheet)
                 .environment(app)
         }
         .modifier(AgentPromptSheets())
@@ -53,28 +52,54 @@ private extension BrowserScreen {
     }
 
     #if os(iOS)
+    /// Width taken by the menu button, the spacer between items and the bar's side margins.
+    static let bottomBarReserved: CGFloat = 112
+
     var content: some View {
-        ZStack(alignment: .bottom) {
-            webView.ignoresSafeArea()
+        NavigationStack {
+            ZStack(alignment: .bottom) {
+                webView.ignoresSafeArea()
 
-            ControlOverlay()
+                ControlOverlay()
 
-            VStack(spacing: 8) {
-                if app.session.finalAnswer != nil {
-                    answerCard.transition(.move(edge: .bottom).combined(with: .opacity))
+                VStack(spacing: 8) {
+                    SlashAutocompleteHost()
+                    if app.session.finalAnswer != nil {
+                        answerCard.transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
-                BottomBar(showMenu: Bindable(app).isMenuPresented, showTranscript: $showTranscript)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+                .frame(maxWidth: 720)
+                .animation(.snappy, value: app.session.finalAnswer)
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
-            .frame(maxWidth: 720)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomChromeHeight = $0 }
-            .animation(.snappy, value: app.session.finalAnswer)
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
+                app.browser.setBottomObscuredInset($0)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+            .safeAreaBar(edge: .top) {
+                StatusLine(showTranscript: $showTranscript)
+                    .padding(.top, 4)
+                    .frame(maxWidth: .infinity)
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .bottomBar) {
+                    // Bottom-bar items size to fit, so give the field the room the menu
+                    // button and margins leave.
+                    PromptBar()
+                        .frame(width: min(max(screenWidth - Self.bottomBarReserved, 160), 640))
+                }
+                ToolbarSpacer(.fixed, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) {
+                    BrowserMenu()
+                }
+            }
         }
     }
     #else
-    /// macOS: the prompt bar and menu live in the window toolbar; slash suggestions drop down
-    /// under it, and the status line and answer float at the bottom of the page.
+    /// macOS: the prompt bar and menu live in the window toolbar; agent progress and slash
+    /// suggestions drop down under it, and the answer floats at the bottom of the page.
     var content: some View {
         ZStack {
             webView
@@ -82,17 +107,17 @@ private extension BrowserScreen {
             ControlOverlay()
 
             VStack(spacing: 6) {
+                StatusLine(showTranscript: $showTranscript)
                 SlashAutocompleteHost()
             }
             .padding(.top, 8)
             .frame(maxWidth: 640)
             .frame(maxHeight: .infinity, alignment: .top)
 
-            VStack(spacing: 8) {
+            VStack {
                 if app.session.finalAnswer != nil {
                     answerCard.transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                StatusLine(showTranscript: $showTranscript)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
@@ -102,15 +127,12 @@ private extension BrowserScreen {
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
-                PromptBar(inToolbar: true)
+                PromptBar()
                     .frame(minWidth: 320, idealWidth: 560, maxWidth: 720)
             }
             ToolbarItem(placement: .primaryAction) {
-                Button { app.isMenuPresented = true } label: {
-                    Label("Menu", systemImage: "ellipsis")
-                }
-                .help("Menu")
-                .accessibilityIdentifier("menuButton")
+                BrowserMenu()
+                    .help("Menu")
             }
         }
         .navigationTitle(app.browser.title.isEmpty ? "Oak" : app.browser.title)
