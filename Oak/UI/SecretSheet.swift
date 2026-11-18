@@ -45,7 +45,7 @@ struct SecretSheet: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             HStack {
-                Button("Cancel", role: .cancel) { submit(nil) }
+                Button(role: .cancel) { submit(nil) }
                     .accessibilityIdentifier("secretCancel")
                 Spacer()
                 Button("Fill In", action: send)

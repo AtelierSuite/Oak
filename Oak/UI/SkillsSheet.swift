@@ -62,7 +62,7 @@ struct SkillsSheet: View {
             Button("Replace", role: .destructive) {
                 if let url = conflictURL { importSkill(url, replace: true) }
             }
-            Button("Cancel", role: .cancel) { conflictURL = nil }
+            Button(role: .cancel) { conflictURL = nil }
         }
         .confirmationDialog("Delete /\(toDelete?.name ?? "")?", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }), titleVisibility: .visible) {
             Button("Delete Skill", role: .destructive) {
@@ -207,7 +207,7 @@ private struct SkillDetailView: View {
                 Button("Rename") {
                     do { try app.skills.rename(skill.name, to: newName) } catch { renameError = error.localizedDescription }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(role: .cancel) {}
             }
             .alert("Couldn't rename", isPresented: Binding(get: { renameError != nil }, set: { if !$0 { renameError = nil } })) {
                 Button("OK", role: .cancel) {}

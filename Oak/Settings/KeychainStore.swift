@@ -5,7 +5,7 @@ import Security
 nonisolated struct KeychainStore: Sendable {
     let service: String
 
-    init(service: String = "com.example.oak.secrets") {
+    init(service: String = "com.tsubuzaki.Oak.secrets") {
         self.service = service
     }
 

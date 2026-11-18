@@ -24,7 +24,7 @@ struct TranscriptPanel: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(role: .confirm) { dismiss() }
                 }
                 if app.session.isRunning, app.session.activeProvider?.isApple == true {
                     ToolbarItem(placement: .primaryAction) {
