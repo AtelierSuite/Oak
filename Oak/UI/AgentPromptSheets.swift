@@ -114,7 +114,7 @@ private struct EscalationSheet: View {
                     .accessibilityIdentifier("escalateOnce")
                 Button { answer(.always) } label: { Text("Always use Claude when needed").frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered)
-                Button(role: .cancel) { answer(.cancel) } label: { Text("Cancel").frame(maxWidth: .infinity) }
+                Button(role: .cancel) { answer(.cancel) }
                     .buttonStyle(.bordered)
             }
         }

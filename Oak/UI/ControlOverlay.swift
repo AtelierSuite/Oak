@@ -91,7 +91,7 @@ private struct HandoffLayer: View {
                 }
                 .font(.subheadline)
                 HStack {
-                    Button("Done") { app.arbiter.userTappedDone() }
+                    Button(role: .confirm) { app.arbiter.userTappedDone() }
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("handoffDone")
                     Button("Cancel task", role: .destructive) { app.session.stop() }

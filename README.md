@@ -22,8 +22,9 @@ xcodebuild -scheme Oak -destination 'platform=macOS' build
 The project uses Xcode synced folders, so new files under `Oak/`, `OakTests/` and `OakUITests/` are
 picked up without regenerating. Run `xcodegen generate` after editing `project.yml`.
 
-Signing is ad-hoc for development. The bundle ID is the placeholder `com.example.oak`
-(TODO: replace before release).
+Signing is ad-hoc for development. The bundle ID is `com.tsubuzaki.Oak`. Both platforms request the
+Private Cloud Compute entitlement (`com.apple.developer.private-cloud-compute`, `Config/Oak-*.entitlements`),
+and the `OAK_PCC` flag turns on the Private Cloud model.
 
 ## Test
 

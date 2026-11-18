@@ -42,7 +42,8 @@ struct MenuSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(role: .confirm) { dismiss() }
+                        .accessibilityIdentifier("menuDone")
                 }
             }
         }

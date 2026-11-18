@@ -107,7 +107,7 @@ final class SkillsUITests: XCTestCase {
 
     private func closeMenu(_ app: XCUIApplication) {
         app.navigationBars.buttons.element(boundBy: 0).tap() // back
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["menuDone"].firstMatch.tap()
     }
 
     /// #13: import the sample skill, see it listed, toggle it off (gone from autocomplete),

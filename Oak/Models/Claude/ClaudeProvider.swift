@@ -7,7 +7,7 @@ protocol ProviderLogSink: Sendable {
 }
 
 nonisolated struct OSLogSink: ProviderLogSink {
-    private static let logger = Logger(subsystem: "com.example.oak", category: "claude")
+    private static let logger = Logger(subsystem: "com.tsubuzaki.Oak", category: "claude")
     func log(_ line: String) { Self.logger.debug("\(line, privacy: .public)") }
 }
 
