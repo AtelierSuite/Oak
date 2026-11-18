@@ -6,36 +6,8 @@
     {
       "layers": [
         {
-          "image-name": "Vein.svg",
-          "name": "Vein",
-          "glass": false,
-          "fill-specializations": [
-            {
-              "value": {
-                "solid": "srgb:0.35294,0.54510,0.29020,1.00000"
-              }
-            },
-            {
-              "appearance": "dark",
-              "value": {
-                "solid": "srgb:0.30000,0.45000,0.26000,1.00000"
-              }
-            }
-          ]
-        }
-      ],
-      "name": "Vein",
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0
-      },
-      "specular": false
-    },
-    {
-      "layers": [
-        {
-          "image-name": "Leaf.svg",
-          "name": "Leaf",
+          "image-name": "Frontcrown.svg",
+          "name": "Front crown",
           "glass": true,
           "fill-specializations": [
             {
@@ -52,7 +24,7 @@
           ]
         }
       ],
-      "name": "Leaf",
+      "name": "Front crown",
       "shadow": {
         "kind": "neutral",
         "opacity": 0.6
@@ -61,6 +33,66 @@
       "translucency": {
         "enabled": false,
         "value": 0
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Trunk.svg",
+          "name": "Trunk",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.24314,0.38431,0.20000,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.61569,0.74902,0.55686,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "name": "Trunk",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.3
+      },
+      "specular": true
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Backcrown.svg",
+          "name": "Back crown",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "gray:1.00000,0.55000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.49804,0.65882,0.43137,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "name": "Back crown",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.4
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.4
       }
     },
     {
@@ -78,7 +110,7 @@
             {
               "appearance": "dark",
               "value": {
-                "solid": "srgb:0.30000,0.40000,0.28000,1.00000"
+                "solid": "srgb:0.29020,0.41569,0.25882,1.00000"
               }
             }
           ]
