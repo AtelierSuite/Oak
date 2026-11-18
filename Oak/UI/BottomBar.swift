@@ -58,6 +58,8 @@ private struct CollapsedPill: View {
 /// The prompt bar: status glyph, text field, and submit/stop button.
 struct PromptBar: View {
     @Environment(AppModel.self) private var app
+    /// Hosted in the macOS window toolbar: single line, and the toolbar draws the glass.
+    var inToolbar = false
     @FocusState private var focused: Bool
     @State private var showURL = false
 
@@ -78,7 +80,7 @@ struct PromptBar: View {
             TextField(app.selectedCommand == nil ? "Ask Oak or type / for skills" : "Arguments (optional)",
                       text: $app.promptText, axis: .vertical)
                 .textFieldStyle(.plain)
-                .lineLimit(1...4)
+                .lineLimit(inToolbar ? 1...1 : 1...4)
                 .focused($focused)
                 .submitLabel(.go)
                 .onSubmit(submit)
@@ -121,11 +123,7 @@ struct PromptBar: View {
                 .accessibilityIdentifier("submitButton")
             }
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 8)
-        .padding(.vertical, 8)
-        .frame(minHeight: 44)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+        .modifier(PromptBarChrome(inToolbar: inToolbar))
         .onChange(of: focused) { _, f in app.promptIsFocused = f }
         .onChange(of: app.promptFocusRequest) { _, _ in focused = true }
     }
@@ -150,6 +148,25 @@ struct PromptBar: View {
     }
 }
 
+/// Floating glass capsule on iOS; in the macOS toolbar the system supplies the background.
+private struct PromptBarChrome: ViewModifier {
+    let inToolbar: Bool
+
+    func body(content: Content) -> some View {
+        if inToolbar {
+            content
+                .padding(.horizontal, 8)
+        } else {
+            content
+                .padding(.leading, 12)
+                .padding(.trailing, 8)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+        }
+    }
+}
+
 /// The menu (⋯) button.
 private struct MenuButton: View {
     @Binding var showMenu: Bool
@@ -168,7 +185,7 @@ private struct MenuButton: View {
 }
 
 /// One line of agent progress under the bar. Tapping it opens the transcript.
-private struct StatusLine: View {
+struct StatusLine: View {
     @Environment(AppModel.self) private var app
     @Binding var showTranscript: Bool
 
