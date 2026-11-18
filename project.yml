@@ -11,8 +11,8 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     ENABLE_USER_SCRIPT_SANDBOXING: YES
-    CODE_SIGN_STYLE: Manual # TODO: switch to Automatic with the real team for release
-    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: YYM4Z6MU8F
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
@@ -26,7 +26,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tsubuzaki.Oak
         PRODUCT_NAME: Oak
-        CODE_SIGN_IDENTITY: "-" # ad-hoc for development; TODO: real team/identity for release
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/Info.plist
         "INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=iphone*]": NO
