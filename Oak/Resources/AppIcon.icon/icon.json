@@ -1,0 +1,106 @@
+{
+  "fill": {
+    "automatic-gradient": "extended-srgb:0.35294,0.54510,0.29020,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "Vein.svg",
+          "name": "Vein",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.35294,0.54510,0.29020,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.30000,0.45000,0.26000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "name": "Vein",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "specular": false
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Leaf.svg",
+          "name": "Leaf",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "name": "Leaf",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.6
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Circle.svg",
+          "name": "Circle",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "gray:1.00000,0.40000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.30000,0.40000,0.28000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "name": "Circle",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.4
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      },
+      "blur-material": 1
+    }
+  ],
+  "supported-platforms": {
+    "circles": [
+      "watchOS"
+    ],
+    "squares": "shared"
+  }
+}
