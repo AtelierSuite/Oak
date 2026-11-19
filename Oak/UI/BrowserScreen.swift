@@ -1,13 +1,10 @@
 import SwiftUI
 
-/// The main screen: a full-screen web view with the prompt bar in the bottom toolbar on iOS
+/// The main screen: a full-screen web view with the prompt bar in a glass bottom bar on iOS
 /// (#3) and in the window toolbar on macOS. Agent progress sits at the top.
 struct BrowserScreen: View {
     @Environment(AppModel.self) private var app
     @State private var showTranscript = false
-    #if os(iOS)
-    @State private var screenWidth: CGFloat = 0
-    #endif
 
     var body: some View {
         content
@@ -52,9 +49,6 @@ private extension BrowserScreen {
     }
 
     #if os(iOS)
-    /// Width taken by the menu button, the spacer between items and the bar's side margins.
-    static let bottomBarReserved: CGFloat = 112
-
     var content: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
@@ -76,25 +70,15 @@ private extension BrowserScreen {
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
                 app.browser.setBottomObscuredInset($0)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
             .safeAreaBar(edge: .top) {
                 StatusLine(showTranscript: $showTranscript)
                     .padding(.top, 4)
                     .frame(maxWidth: .infinity)
             }
+            // A bar inset rather than a .bottomBar toolbar: the system bar sizes a custom field
+            // to fit and, on some devices/iOS versions, moved it into its overflow menu.
+            .safeAreaBar(edge: .bottom) { PromptBottomBar() }
             .toolbar(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .bottomBar) {
-                    // Bottom-bar items size to fit, so give the field the room the menu
-                    // button and margins leave.
-                    PromptBar()
-                        .frame(width: min(max(screenWidth - Self.bottomBarReserved, 160), 640))
-                }
-                ToolbarSpacer(.fixed, placement: .bottomBar)
-                ToolbarItem(placement: .bottomBar) {
-                    BrowserMenu()
-                }
-            }
         }
     }
     #else
@@ -139,6 +123,36 @@ private extension BrowserScreen {
     }
     #endif
 }
+
+#if os(iOS)
+/// The iOS bottom bar: the prompt field takes whatever width the menu button leaves.
+private struct PromptBottomBar: View {
+    /// Matches the height of a system bottom-bar capsule (the field's height on one line).
+    static let height: CGFloat = 48
+
+    var body: some View {
+        GlassEffectContainer(spacing: 12) {
+            // The field grows upward as text wraps; ⋯ stays level with its last line.
+            HStack(alignment: .bottom, spacing: 12) {
+                PromptBar()
+                    .frame(maxWidth: .infinity, minHeight: Self.height)
+                    // A capsule on one line, a rounded rectangle once the text wraps.
+                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Self.height / 2))
+                BrowserMenu()
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+                    .tint(.primary)
+                    .frame(width: Self.height, height: Self.height)
+                    .contentShape(.circle)
+                    .glassEffect(.regular.interactive(), in: .circle)
+            }
+        }
+        .frame(maxWidth: 640)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity)
+    }
+}
+#endif
 
 /// A thin progress bar at the top of the web view while a page loads.
 private struct LoadingBar: View {
