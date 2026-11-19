@@ -130,6 +130,8 @@ private struct PromptBottomBar: View {
     @Environment(AppModel.self) private var app
     /// Matches the height of a system bottom-bar capsule (the field's height on one line).
     static let height: CGFloat = 48
+    static let keyboardGap: CGFloat = 8
+    @State private var keyboardShown = false
 
     var body: some View {
         GlassEffectContainer(spacing: 12) {
@@ -156,7 +158,16 @@ private struct PromptBottomBar: View {
         }
         .frame(maxWidth: 640)
         .padding(.horizontal, 16)
+        // Without the keyboard the home indicator inset spaces the bar from the bottom edge;
+        // with it the bar would sit flush on the keys, so give it a little room.
+        .padding(.bottom, keyboardShown ? Self.keyboardGap : 0)
         .frame(maxWidth: .infinity)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardShown = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardShown = false
+        }
     }
 }
 #endif
