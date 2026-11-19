@@ -7,7 +7,11 @@ import WebKit
 struct WebViewContainer: UIViewRepresentable {
     let engine: BrowserEngine
 
-    func makeUIView(context: Context) -> OakWebView { engine.webView }
+    func makeUIView(context: Context) -> OakWebView {
+        // The status line floats over the page in a top safe-area bar: blur under it softly.
+        engine.webView.scrollView.topEdgeEffect.style = .soft
+        return engine.webView
+    }
     func updateUIView(_ uiView: OakWebView, context: Context) {}
 }
 #else

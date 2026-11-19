@@ -110,22 +110,32 @@ private struct HandoffLayer: View {
     }
 }
 
-/// A soft glowing border around the web view; static when Reduce Motion is on.
+/// A soft glowing border around the web view, concentric with the window/display corners;
+/// static when Reduce Motion is on.
 struct GlowBorder: View {
     let color: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var phase = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 0)
-            .strokeBorder(color.opacity(reduceMotion ? 0.8 : (phase ? 0.9 : 0.45)), lineWidth: 4)
-            .shadow(color: color.opacity(0.6), radius: reduceMotion ? 6 : (phase ? 14 : 6))
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { phase = true }
-            }
-            .accessibilityHidden(true)
+        // No hard line: two blurred strokes (a wide haze and a tighter core) fade inward from
+        // the display edge. ConcentricRectangle follows the display's corner radius; it isn't
+        // insettable, so each stroke is centred on the edge and its outer half falls off-screen.
+        let intensity = reduceMotion ? 0.8 : (phase ? 1.0 : 0.55)
+        ZStack {
+            ConcentricRectangle()
+                .stroke(color.opacity(0.7 * intensity), lineWidth: 40)
+                .blur(radius: 24)
+            ConcentricRectangle()
+                .stroke(color.opacity(0.9 * intensity), lineWidth: 12)
+                .blur(radius: 6)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { phase = true }
+        }
+        .accessibilityHidden(true)
     }
 }
