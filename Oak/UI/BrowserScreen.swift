@@ -78,6 +78,7 @@ private extension BrowserScreen {
             // A bar inset rather than a .bottomBar toolbar: the system bar sizes a custom field
             // to fit and, on some devices/iOS versions, moved it into its overflow menu.
             .safeAreaBar(edge: .bottom) { PromptBottomBar() }
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .toolbar(.hidden, for: .navigationBar)
         }
     }
