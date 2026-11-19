@@ -12,15 +12,7 @@
     font: -apple-system-body; font-family: -apple-system, system-ui, sans-serif; }
   main { min-height: 100%; display: flex; flex-direction: column; align-items: center;
     justify-content: center; padding: 24px; box-sizing: border-box; text-align: center; }
-  /* The app icon (Resources/AppIcon.icon), drawn from its layers. */
-  .icon { width: 96px; height: 96px; border-radius: 22px; overflow: hidden;
-    box-shadow: 0 4px 14px rgba(0,0,0,0.18), inset 0 0 0 0.5px rgba(255,255,255,0.25); }
-  .icon svg { display: block; width: 100%; height: 100%; }
-  .icon { --circle: rgba(255,255,255,0.40); --back: rgba(255,255,255,0.55); --trunk: #3e6233; --front: #fff; }
-  @media (prefers-color-scheme: dark) {
-    .icon { --circle: #4a6a42; --back: #7fa86e; --trunk: #9dbf8e; --front: #fff; }
-  }
-  h1 { margin: 16px 0 4px; font-size: 34px; letter-spacing: -0.5px; }
+  h1 { margin: 0 0 4px; font-size: 34px; letter-spacing: -0.5px; }
   p { margin: 4px 0; color: var(--muted); max-width: 30em; line-height: 1.45; }
   ul { list-style: none; padding: 0; margin: 20px 0 0; color: var(--muted); }
   li { margin: 6px 0; }
@@ -29,29 +21,6 @@
 </head>
 <body>
 <main>
-  <div class="icon" role="img" aria-label="Oak">
-    <svg viewBox="0 0 1024 1024" aria-hidden="true">
-      <defs>
-        <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#6f9f5e"/>
-          <stop offset="1" stop-color="#4a7a3b"/>
-        </linearGradient>
-      </defs>
-      <rect width="1024" height="1024" fill="url(#bg)"/>
-      <circle cx="512" cy="512" r="352" fill="var(--circle)"/>
-      <g fill="var(--back)">
-        <circle cx="512" cy="430" r="160"/><circle cx="652.4" cy="488.2" r="84"/><circle cx="570.2" cy="570.4" r="84"/>
-        <circle cx="453.8" cy="570.4" r="84"/><circle cx="371.6" cy="488.2" r="84"/><circle cx="371.6" cy="371.8" r="84"/>
-        <circle cx="453.8" cy="289.6" r="84"/><circle cx="570.2" cy="289.6" r="84"/><circle cx="652.4" cy="371.8" r="84"/>
-      </g>
-      <path fill="var(--trunk)" d="M486 550 L538 550 C538 720 546 827.37 580 857.4 A352 352 0 0 1 444 857.4 C478 827.37 486 720 486 550Z"/>
-      <g fill="var(--front)">
-        <circle cx="512" cy="478" r="100"/><circle cx="600.7" cy="514.7" r="56"/><circle cx="548.7" cy="566.7" r="56"/>
-        <circle cx="475.3" cy="566.7" r="56"/><circle cx="423.3" cy="514.7" r="56"/><circle cx="423.3" cy="441.3" r="56"/>
-        <circle cx="475.3" cy="389.3" r="56"/><circle cx="548.7" cy="389.3" r="56"/><circle cx="600.7" cy="441.3" r="56"/>
-      </g>
-    </svg>
-  </div>
   <h1>Oak</h1>
   <p>Ask Oak to do something on the web, and watch it browse for you.</p>
   <ul>
