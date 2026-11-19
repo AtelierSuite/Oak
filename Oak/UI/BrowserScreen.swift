@@ -163,6 +163,8 @@ private struct PromptBottomBar: View {
         // with it the bar would sit flush on the keys, so give it a little room.
         .padding(.bottom, keyboardShown ? Self.keyboardGap : 0)
         .frame(maxWidth: .infinity)
+        // safeAreaBar only blurs SwiftUI scroll views; opt the web view's scroll view in.
+        .scrollEdgeEffect(over: app.browser.webView.scrollView, edge: .bottom)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardShown = true
         }
