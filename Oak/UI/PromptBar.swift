@@ -1,21 +1,25 @@
 import SwiftUI
 
-/// The prompt bar: text field and submit/stop button. Hosted in the window
-/// toolbar on macOS and in the bottom bar on iOS; the toolbar draws the glass.
+/// The prompt bar: text field and submit/stop button. Hosted in the window toolbar on
+/// macOS (the toolbar draws the glass) and in `PromptBottomBar` on iOS.
 struct PromptBar: View {
     @Environment(AppModel.self) private var app
     @FocusState private var focused: Bool
 
     var body: some View {
         @Bindable var app = app
-        HStack(alignment: .center, spacing: 8) {
+        // Bottom-aligned so the chip and Send stay on the last line as the field grows.
+        HStack(alignment: .bottom, spacing: 8) {
             if let command = app.selectedCommand {
                 CommandChip(name: command) { app.clearCommand() }
+                    .frame(minHeight: Self.rowHeight)
             }
             TextField(app.selectedCommand == nil ? "Ask Oak or type / for skills" : "Arguments (optional)",
-                      text: $app.promptText)
+                      text: $app.promptText, axis: Self.axis)
                 .textFieldStyle(.plain)
-                .lineLimit(1)
+                .lineLimit(Self.lines)
+                .padding(.vertical, Self.textVerticalPadding)
+                .frame(minHeight: Self.rowHeight)
                 .focused($focused)
                 .submitLabel(.go)
                 .onSubmit(submit)
@@ -51,23 +55,47 @@ struct PromptBar: View {
                     .accessibilityIdentifier("submitButton")
             }
         }
+        .padding(.vertical, Self.verticalInset)
         .padding(.leading, Self.leadingInset)
         .padding(.trailing, Self.trailingInset)
+        #if os(iOS)
+        // A multi-line field inserts a newline on Return instead of calling onSubmit, so a
+        // single typed newline means "submit". Pasted multi-line text keeps its newlines.
+        .onChange(of: app.promptText) { old, new in
+            guard new.count == old.count + 1, new.filter({ $0 == "\n" }).count > old.filter({ $0 == "\n" }).count
+            else { return }
+            app.promptText = old
+            submit()
+        }
+        #endif
         .onChange(of: focused) { _, f in app.promptIsFocused = f }
         .onChange(of: app.promptFocusRequest) { _, _ in focused = true }
     }
 
     #if os(iOS)
-    /// Send/stop fill most of the bar's height on iOS so they're easy to hit. The bottom-bar
-    /// capsule is 48pt tall, so a 36pt button with a 2pt trailing inset (plus the item's own
-    /// padding) sits the same distance from the top, bottom and right edges.
+    /// Send/stop fill most of the bar's height on iOS so they're easy to hit. The bar is 48pt
+    /// tall on one line, so a 36pt button with 6pt insets sits the same distance from the
+    /// bottom and right edges (and the top, until the text wraps).
     private static let actionSize: CGFloat = 36
-    private static let trailingInset: CGFloat = 2
-    private static let leadingInset: CGFloat = 8
+    private static let trailingInset: CGFloat = 6
+    private static let leadingInset: CGFloat = 16
+    private static let verticalInset: CGFloat = 6
+    /// One line of the bar's content: the Send button's height.
+    private static let rowHeight: CGFloat = actionSize
+    private static let textVerticalPadding: CGFloat = 4
+    /// Wraps and grows up to four lines, then scrolls.
+    private static let axis: Axis = .vertical
+    private static let lines = 1...4
     #else
     private static let actionSize: CGFloat = 22
     private static let trailingInset: CGFloat = 8
     private static let leadingInset: CGFloat = 8
+    private static let verticalInset: CGFloat = 0
+    private static let rowHeight: CGFloat = actionSize
+    private static let textVerticalPadding: CGFloat = 0
+    /// Single line: the field sits in the window toolbar.
+    private static let axis: Axis = .horizontal
+    private static let lines = 1...1
     #endif
 
     private func moveSelection(_ delta: Int) -> KeyPress.Result {
@@ -210,6 +238,7 @@ private struct CommandChip: View {
         .padding(.vertical, 3)
         .background(Color.accentColor.opacity(0.18), in: .capsule)
         .foregroundStyle(.tint)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("commandChip")
     }
 }
