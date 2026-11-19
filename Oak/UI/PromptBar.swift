@@ -1,7 +1,10 @@
 import SwiftUI
 
-/// The prompt bar: text field and submit/stop button. Hosted in the window toolbar on
+/// The prompt bar: text field and submit/stop buttons. Hosted in the window toolbar on
 /// macOS (the toolbar draws the glass) and in `PromptBottomBar` on iOS.
+///
+/// The field stays editable while the agent works: Send steers the running task, and
+/// "Send After This Task" (long-press/right-click Send, or ⌥Return) queues a follow-up.
 struct PromptBar: View {
     @Environment(AppModel.self) private var app
     @FocusState private var focused: Bool
@@ -14,17 +17,21 @@ struct PromptBar: View {
                 CommandChip(name: command) { app.clearCommand() }
                     .frame(minHeight: Self.rowHeight)
             }
-            TextField(app.selectedCommand == nil ? "Ask Oak or type / for skills" : "Arguments (optional)",
-                      text: $app.promptText, axis: Self.axis)
+            TextField(placeholder, text: $app.promptText, axis: Self.axis)
                 .textFieldStyle(.plain)
                 .lineLimit(Self.lines)
                 .padding(.vertical, Self.textVerticalPadding)
                 .frame(minHeight: Self.rowHeight)
                 .focused($focused)
                 .submitLabel(.go)
-                .onSubmit(submit)
-                .disabled(app.session.isRunning)
+                .onSubmit { submit() }
                 .accessibilityIdentifier("promptField")
+                .onKeyPress(keys: [.return], phases: .down) { press in
+                    // ⌥Return queues the prompt instead of steering the running task.
+                    guard press.modifiers.contains(.option), app.session.isRunning else { return .ignored }
+                    submit(queue: true)
+                    return .handled
+                }
                 .onKeyPress(.upArrow) { moveSelection(-1) }
                 .onKeyPress(.downArrow) { moveSelection(1) }
                 .onKeyPress(.tab) {
@@ -43,15 +50,31 @@ struct PromptBar: View {
                 #endif
 
             if app.session.isRunning {
+                if hasInput {
+                    BarActionButton(systemImage: "arrow.up.circle.fill", label: "Send", size: Self.actionSize,
+                                    action: { submit() })
+                        .foregroundStyle(.white, .tint)
+                        .contextMenu {
+                            if app.selectedCommand == nil {
+                                Button("Send Now", systemImage: "arrow.up") { submit() }
+                            }
+                            Button("Send After This Task", systemImage: "clock") { submit(queue: true) }
+                        }
+                        .accessibilityHint(app.selectedCommand == nil
+                                           ? "Tells Oak while it works. Long-press to send after this task."
+                                           : "Runs after this task.")
+                        .accessibilityAction(named: "Send After This Task") { submit(queue: true) }
+                        .accessibilityIdentifier("submitButton")
+                }
                 BarActionButton(systemImage: "stop.circle.fill", label: "Stop", size: Self.actionSize,
                                 action: { app.session.stop() })
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.white, .red)
                     .accessibilityIdentifier("stopButton")
             } else {
                 BarActionButton(systemImage: "arrow.up.circle.fill", label: "Send", size: Self.actionSize,
-                                action: submit)
-                    .foregroundStyle(.tint)
-                    .disabled(app.promptText.trimmingCharacters(in: .whitespaces).isEmpty && app.selectedCommand == nil)
+                                action: { submit() })
+                    .foregroundStyle(.white, .tint)
+                    .disabled(!hasInput)
                     .accessibilityIdentifier("submitButton")
             }
         }
@@ -105,14 +128,24 @@ struct PromptBar: View {
         return .handled
     }
 
-    private func submit() {
+    private var placeholder: String {
+        if app.selectedCommand != nil { return "Arguments (optional)" }
+        return app.session.isRunning ? "Tell Oak more, or queue a follow-up" : "Ask Oak or type / for skills"
+    }
+
+    private var hasInput: Bool {
+        !app.promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || app.selectedCommand != nil
+    }
+
+    /// Sends the prompt. While the agent works, a plain prompt steers it; `queue` (or a
+    /// command) runs it after the task instead.
+    private func submit(queue: Bool = false) {
         if let s = app.slashSuggestions[safe: app.suggestionIndex] {
             app.chooseSuggestion(s)
             return
         }
-        let empty = app.promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        guard !empty || app.selectedCommand != nil else { return }
-        app.submitPrompt()
+        guard hasInput else { return }
+        app.submitPrompt(queue: queue)
         if !app.session.isRunning, app.promptError == nil { return }
         if app.promptError == nil { focused = false }
     }
@@ -131,6 +164,9 @@ private struct BarActionButton: View {
     var body: some View {
         Image(systemName: systemImage)
             .resizable()
+            // Palette: the glyph (arrow/square) takes the first style, white, so it reads as a
+            // solid disc on glass instead of a cut-out showing the page behind it.
+            .symbolRenderingMode(.palette)
             .scaledToFit()
             .frame(width: size, height: size)
             .opacity(isEnabled ? 1 : 0.4)
@@ -208,6 +244,7 @@ struct SlashAutocompleteHost: View {
             .glassEffect(.regular, in: .rect(cornerRadius: 16))
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+        PendingMessages()
         if let error = app.promptError {
             Label(error, systemImage: "exclamationmark.circle")
                 .font(.footnote)
@@ -216,6 +253,54 @@ struct SlashAutocompleteHost: View {
                 .padding(.vertical, 4)
                 .glassEffect(.regular, in: .capsule)
                 .accessibilityIdentifier("promptError")
+        }
+    }
+}
+
+/// Messages sent while the agent works: steering it hasn't read yet, and queued follow-ups.
+private struct PendingMessages: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let steering = app.session.pendingSteering
+        let queued = app.queuedPrompts
+        if !steering.isEmpty || !queued.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(steering.enumerated()), id: \.offset) { _, message in
+                    row(message, systemImage: "arrow.turn.down.right", caption: "Sending to Oak…")
+                }
+                ForEach(queued) { prompt in
+                    HStack(spacing: 8) {
+                        row(prompt.text, systemImage: "clock", caption: "After this task")
+                        Button { app.removeQueuedPrompt(prompt.id) } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove queued prompt")
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("queuedPrompt")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassEffect(.regular, in: .rect(cornerRadius: 16))
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    private func row(_ text: String, systemImage: String, caption: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: systemImage)
+                .foregroundStyle(.tint)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(text).font(.callout).lineLimit(2)
+                Text(caption).font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
         }
     }
 }

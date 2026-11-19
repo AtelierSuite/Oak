@@ -144,8 +144,22 @@ final class AppModel {
         }
     }
 
+    /// A prompt sent while the agent works, run as a follow-up once the task finishes.
+    struct QueuedPrompt: Identifiable, Equatable {
+        let id = UUID()
+        /// What the user typed, as it would appear in the prompt bar ("/name args" for a command).
+        let text: String
+        let command: SlashCommand
+    }
+
+    /// Prompts waiting for the running task to finish, oldest first.
+    var queuedPrompts: [QueuedPrompt] = []
+
     /// Sends the prompt bar: a skill, a built-in, or a plain prompt.
-    func submitPrompt() {
+    ///
+    /// While the agent works, a plain prompt steers it (the model reads it before its next
+    /// turn), and `queue` (or a command, which can't steer) holds it until the task finishes.
+    func submitPrompt(queue: Bool = false) {
         let text = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
         let command: SlashCommand
         if let name = selectedCommand {
@@ -154,23 +168,58 @@ final class AppModel {
             command = SlashCommandParser.parse(text, skillNames: Set(skills.enabledSkills.map(\.name)))
         }
         switch command {
-        case .plain(let p):
-            guard !p.isEmpty, !session.isRunning else { return }
-            session.start(prompt: p)
-        case .skill(let name, let args):
-            guard !session.isRunning else { return }
-            runSkill(name, arguments: args)
-        case .builtin(.claude, let args):
-            guard !args.isEmpty, !session.isRunning else { promptError = "Type a prompt after /claude."; return }
-            session.start(prompt: args, skill: nil, forceClaude: .userRequested)
-        case .builtin(.stop, _):
-            session.stop()
+        case .plain(let p) where p.isEmpty:
+            return
+        case .builtin(.claude, let args) where args.isEmpty:
+            promptError = "Type a prompt after /claude."
+            return
         case .unknown(let name):
             promptError = "No skill named \(name)."
             return
+        case .builtin(.stop, _):
+            session.stop()
+        case .plain(let p) where session.isRunning && !queue:
+            session.steer(p)
+        default:
+            if session.isRunning {
+                let shown = selectedCommand.map { "/\($0)" + (text.isEmpty ? "" : " " + text) } ?? text
+                queuedPrompts.append(QueuedPrompt(text: shown, command: command))
+            } else {
+                run(command, continuing: false)
+            }
         }
         promptText = ""
         selectedCommand = nil
+    }
+
+    private func run(_ command: SlashCommand, continuing: Bool) {
+        switch command {
+        case .plain(let p): session.start(prompt: p, continuing: continuing)
+        case .skill(let name, let args): runSkill(name, arguments: args)
+        case .builtin(.claude, let args):
+            session.start(prompt: args, skill: nil, forceClaude: .userRequested, continuing: continuing)
+        case .builtin(.stop, _), .unknown: break
+        }
+    }
+
+    /// Removes a queued prompt before it runs.
+    func removeQueuedPrompt(_ id: QueuedPrompt.ID) {
+        queuedPrompts.removeAll { $0.id == id }
+    }
+
+    /// Called when a task ends. After a completed task, the next queued prompt (or a steering
+    /// message the model never got to read) runs as a follow-up in the same conversation. After
+    /// Stop or an error, they go back into the prompt bar instead, so nothing runs unasked.
+    func agentDidEnd(completed: Bool, unsentMessages: [String]) {
+        queuedPrompts = unsentMessages.map { QueuedPrompt(text: $0, command: .plain($0)) } + queuedPrompts
+        guard !queuedPrompts.isEmpty else { return }
+        if completed {
+            run(queuedPrompts.removeFirst().command, continuing: true)
+        } else {
+            let pending = queuedPrompts.map(\.text)
+            queuedPrompts = []
+            promptText = ([promptText] + pending).filter { !$0.isEmpty }.joined(separator: "\n")
+        }
     }
 
     func focusPrompt(prefill: String? = nil) {
