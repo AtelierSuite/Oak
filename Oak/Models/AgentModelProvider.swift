@@ -84,6 +84,8 @@ nonisolated enum ProviderEvent: Sendable, Hashable {
     case opaque(OpaqueBlock)
     case turnEnded(StopReason)
     case usage(TokenUsage)
+    /// Something the user should see in the transcript, e.g. the provider compacted the context.
+    case notice(String)
 }
 
 nonisolated enum ProviderError: Error, Sendable, Hashable, LocalizedError {
