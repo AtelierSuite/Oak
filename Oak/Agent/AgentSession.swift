@@ -290,6 +290,7 @@ final class AgentSession {
                 if case .text(let t)? = blocks.last { updateStatus(fromText: t) }
             case .usage(let u): usage = usage + u
             case .turnEnded(let r): stop = r
+            case .notice(let n): transcript.append(.notice(n), provider: provider.id)
             default: break
             }
         }
@@ -420,6 +421,8 @@ final class AgentSession {
                 usage = usage + u
             case .turnEnded(let reason):
                 stop = reason
+            case .notice(let n):
+                transcript.append(.notice(n), provider: provider.id)
             }
         }
         let trimmedThinking = thinking.trimmingCharacters(in: .whitespacesAndNewlines)

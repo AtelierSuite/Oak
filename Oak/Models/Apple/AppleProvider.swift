@@ -9,6 +9,10 @@ import ImageIO
 /// implements `ToolExecutingProvider`: every framework `Tool.call` is bridged to the agent's
 /// executor, which runs it through `ToolRegistry` (control gating, redaction, transcript, budgets,
 /// no-progress detection). Nothing bypasses the agent-core pipeline.
+///
+/// The session's transcript grows with every tool call, so `AppleCompaction` keeps it inside the
+/// model's context window: it caps tool outputs and, when the window fills up, restarts the
+/// session from a compacted recap instead of escalating.
 nonisolated final class AppleProvider: ToolExecutingProvider {
     enum Variant: Sendable { case onDevice, privateCloud }
 
@@ -94,31 +98,25 @@ nonisolated final class AppleProvider: ToolExecutingProvider {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let bridged = try tools.map { try BridgedTool(spec: $0, executor: executor) }
+                    let probe = try tools.map { try BridgedTool(spec: $0, executor: executor) }
                     let instructions = system.replacingOccurrences(of: ClaudeRequestBuilder.systemSectionBreak, with: "\n\n")
-                    let session: LanguageModelSession = switch variant {
-                    case .onDevice: LanguageModelSession(model: SystemLanguageModel.default, tools: bridged, instructions: instructions)
-                    case .privateCloud: LanguageModelSession(model: PrivateCloudComputeLanguageModel(), tools: bridged, instructions: instructions)
-                    }
-                    let prompt = Self.promptText(for: conversation)
-                    try await Self.checkContext(variant: variant, prompt: prompt, instructions: instructions,
-                                                tools: bridged, contextTokens: contextTokens)
-                    var emitted = ""
-                    var usage = TokenUsage()
-                    for try await snapshot in session.streamResponse(to: prompt) {
-                        let text = snapshot.content
-                        if text.hasPrefix(emitted), text.count > emitted.count {
-                            continuation.yield(.textDelta(String(text.dropFirst(emitted.count))))
-                        } else if !text.hasPrefix(emitted) {
-                            // The framework restarted the text after a tool call; emit the new text.
-                            continuation.yield(.textDelta(text))
-                        }
-                        emitted = text
-                        usage = TokenUsage(inputTokens: snapshot.usage.input.totalTokenCount,
-                                           outputTokens: snapshot.usage.output.totalTokenCount,
-                                           cacheReadInputTokens: snapshot.usage.input.cachedTokenCount)
-                    }
-                    continuation.yield(.usage(usage))
+                    let fixed = await Self.fixedTokens(variant: variant, instructions: instructions, tools: probe)
+                    let compactor = AppleContextCompactor(contextTokens: contextTokens, fixedTokens: fixed)
+                    let (taskText, history) = AppleCompaction.history(from: conversation)
+                    try await AppleCompaction.run(
+                        task: taskText, history: history, compactor: compactor, executor: executor,
+                        countTokens: { prompt in
+                            guard variant == .onDevice else { return nil }
+                            return try? await SystemLanguageModel.default.tokenCount(for: prompt)
+                        },
+                        isContextOverflow: { Self.map($0) as? ProviderError == .contextOverflow },
+                        onCompact: { _ in
+                            continuation.yield(.notice("Compacted the task history to fit Apple Intelligence's context window."))
+                        },
+                        session: { prompt, executor in
+                            try await Self.runSession(variant: variant, prompt: prompt, instructions: instructions,
+                                                      tools: tools, executor: executor, continuation: continuation)
+                        })
                     continuation.yield(.turnEnded(.endTurn))
                     continuation.finish()
                 } catch {
@@ -129,39 +127,47 @@ nonisolated final class AppleProvider: ToolExecutingProvider {
         }
     }
 
-    /// The small model gets one prompt: the task, plus (when continuing) a compact recap.
-    static func promptText(for conversation: AgentConversation) -> String {
-        let users = conversation.messages.filter { $0.role == .user && !$0.text.isEmpty }
-        guard let task = users.first?.text else { return "" }
-        let later = conversation.messages.dropFirst()
-        if later.isEmpty { return task }
-        var recap: [String] = []
-        for m in later {
-            for c in m.toolCalls { recap.append("- called \(c.name) \(JSBridge.truncate(c.input.jsonString, limit: 120))") }
-            for r in m.toolResults {
-                recap.append("  → " + JSBridge.truncate(AgentSession.stripPageWrapper(r.joinedText).replacingOccurrences(of: "\n", with: " "), limit: 200))
-            }
-            if m.role == .system { recap.append("App instruction: \(m.text)") }
-            if m.role == .user, m.toolResults.isEmpty, m.text != task { recap.append("User: \(m.text)") }
+    /// Runs one `LanguageModelSession` to completion, streaming its text. Errors thrown by our
+    /// executor (compaction, budget, stop) are unwrapped from the framework's `ToolCallError`.
+    private static func runSession(variant: Variant, prompt: String, instructions: String, tools: [ToolSpec],
+                                   executor: @escaping ToolExecutor,
+                                   continuation: AsyncThrowingStream<ProviderEvent, Error>.Continuation) async throws {
+        let bridged = try tools.map { try BridgedTool(spec: $0, executor: executor) }
+        let session: LanguageModelSession = switch variant {
+        case .onDevice: LanguageModelSession(model: SystemLanguageModel.default, tools: bridged, instructions: instructions)
+        case .privateCloud: LanguageModelSession(model: PrivateCloudComputeLanguageModel(), tools: bridged, instructions: instructions)
         }
-        return "Task: \(task)\n\nSteps so far:\n" + recap.suffix(30).joined(separator: "\n")
+        var emitted = ""
+        var usage = TokenUsage()
+        defer { continuation.yield(.usage(usage)) }
+        do {
+            for try await snapshot in session.streamResponse(to: prompt) {
+                let text = snapshot.content
+                if text.hasPrefix(emitted), text.count > emitted.count {
+                    continuation.yield(.textDelta(String(text.dropFirst(emitted.count))))
+                } else if !text.hasPrefix(emitted) {
+                    // The framework restarted the text after a tool call; emit the new text.
+                    continuation.yield(.textDelta(text))
+                }
+                emitted = text
+                usage = TokenUsage(inputTokens: snapshot.usage.input.totalTokenCount,
+                                   outputTokens: snapshot.usage.output.totalTokenCount,
+                                   cacheReadInputTokens: snapshot.usage.input.cachedTokenCount)
+            }
+        } catch let e as LanguageModelSession.ToolCallError {
+            throw e.underlyingError
+        }
     }
 
-    /// Estimates the request size before sending; overflow escalates (#9).
-    static func checkContext(variant: Variant, prompt: String, instructions: String, tools: [BridgedTool],
-                             contextTokens: Int) async throws {
-        var total: Int
+    /// Tokens taken by the instructions and tool definitions in every session.
+    static func fixedTokens(variant: Variant, instructions: String, tools: [BridgedTool]) async -> Int {
         if variant == .onDevice,
-           let p = try? await SystemLanguageModel.default.tokenCount(for: prompt),
            let i = try? await SystemLanguageModel.default.tokenCount(for: Instructions(instructions)),
            let t = try? await SystemLanguageModel.default.tokenCount(for: tools as [any Tool]) {
-            total = p + i + t
-        } else {
-            // ~4 characters per token.
-            total = (prompt.count + instructions.count) / 4 + tools.count * 120
+            return i + t
         }
-        // Leave room for tool outputs and the answer.
-        if total > Int(Double(contextTokens) * 0.6) { throw ProviderError.contextOverflow }
+        let schemas = tools.map { $0.name.count + $0.description.count + 200 }.reduce(0, +)
+        return AppleContextCompactor.estimateTokens(instructions) + schemas / 3
     }
 
     // MARK: Errors
