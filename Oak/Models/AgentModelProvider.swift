@@ -144,4 +144,6 @@ nonisolated enum AgentAbort: Error, Equatable {
     case budgetExhausted
     case noProgress(String)
     case escalationRequested
+    /// The user steered the task; the internal tool loop stops so the message can be added.
+    case steered
 }

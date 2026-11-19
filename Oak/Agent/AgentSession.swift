@@ -77,6 +77,13 @@ final class AgentSession {
     @ObservationIgnored private var escalationRequested = false
     @ObservationIgnored private var forceClaudeReason: ModelRouter.Reason?
     @ObservationIgnored private var warnedBudget = false
+    /// Set when the user steers an internal-loop provider, so it stops at the next tool call
+    /// and the message can be added to the conversation.
+    @ObservationIgnored private var steerRequested = false
+
+    /// Messages the user sent while the task runs, not yet seen by the model. They're added
+    /// to the conversation before the next model turn.
+    private(set) var pendingSteering: [String] = []
 
     var isRunning: Bool { task != nil }
 
@@ -86,15 +93,16 @@ final class AgentSession {
 
     // MARK: Lifecycle
 
-    func start(prompt: String) {
-        start(prompt: prompt, skill: nil, forceClaude: nil)
+    func start(prompt: String, continuing: Bool = false) {
+        start(prompt: prompt, skill: nil, forceClaude: nil, continuing: continuing)
     }
 
     /// The skill the current task runs (`/name`); its `allowed-domains` scope navigation (#15).
     private(set) var activeSkill: Skill?
 
     /// Starts a task. `forceClaude` runs it on Claude (`/claude`, or a skill with `model: claude`).
-    func start(prompt: String, skill: Skill? = nil, forceClaude: ModelRouter.Reason?) {
+    /// `continuing` keeps the last task's conversation and transcript, for a follow-up prompt.
+    func start(prompt: String, skill: Skill? = nil, forceClaude: ModelRouter.Reason?, continuing: Bool = false) {
         var prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         var forceClaude = forceClaude
         if prompt.hasPrefix("/claude ") {
@@ -107,14 +115,19 @@ final class AgentSession {
         warnedBudget = false
         escalationRequested = false
         escalationOutcome = nil
-        transcript.clear()
+        let continuing = continuing && skill == nil && !conversation.messages.isEmpty
+        if !continuing { transcript.clear() }
+        pendingSteering = []
+        steerRequested = false
         transcript.append(.userPrompt(skill.map { "/\($0.name)" + (prompt.contains("Arguments: ") ? " " + (prompt.components(separatedBy: "Arguments: ").last ?? "") : "") } ?? prompt))
         finalAnswer = nil
         usage = TokenUsage()
         stepCount = 0
         lastApprovedConfirmationStep = nil
-        toolNames = [:]
-        conversation = AgentConversation()
+        if !continuing {
+            toolNames = [:]
+            conversation = AgentConversation()
+        }
         conversation.appendUser(prompt)
         phase = .working
         statusText = "Thinking…"
@@ -140,15 +153,39 @@ final class AgentSession {
     func stop() {
         guard isRunning else { return }
         task?.cancel()
-        task = nil
-        answerPendingPrompts()
         transcript.append(.notice("Stopped by the user."))
         phase = .idle
         statusText = "Stopped"
-        recordVisitedHosts()
-        app?.browser.navigationGate = nil
-        app?.secrets.endTask()
-        app?.arbiter.endTask()
+        end(completed: false)
+    }
+
+    /// Sends the user's message to the running task: the model sees it before its next turn,
+    /// and if it was about to finish, it carries on with the message instead. Returns false
+    /// when no task is running.
+    @discardableResult
+    func steer(_ message: String) -> Bool {
+        let message = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isRunning, !message.isEmpty else { return false }
+        pendingSteering.append(message)
+        // A provider running its own tool loop (Apple) only comes back to us at its next tool
+        // call; this makes that call end the loop so the message can go in.
+        steerRequested = true
+        return true
+    }
+
+    /// Adds any pending steering messages to the conversation. Returns whether there were any.
+    @discardableResult
+    private func applySteering() -> Bool {
+        guard !pendingSteering.isEmpty else { return false }
+        for message in pendingSteering {
+            transcript.append(.userPrompt(message))
+            conversation.append(AgentMessage(role: .user, content: [.text(
+                "The user sent a message while you were working on the task: \(message)")]))
+        }
+        pendingSteering = []
+        steerRequested = false
+        statusText = "Reading your message…"
+        return true
     }
 
     /// The transcript records every host visited during the task (#15).
@@ -196,6 +233,7 @@ final class AgentSession {
                 await summarizeAfterBudget(provider)
                 return
             }
+            applySteering()
             if !provider.capabilities.managesContextServerSide {
                 hygiene.apply(to: &conversation, toolNames: toolNames)
             }
@@ -217,6 +255,8 @@ final class AgentSession {
                 }
             } catch is CancellationError {
                 return
+            } catch AgentAbort.steered {
+                continue
             } catch AgentAbort.budgetExhausted {
                 await summarizeAfterBudget(provider)
                 return
@@ -250,6 +290,11 @@ final class AgentSession {
                 continue
             }
             let text = turn.message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !pendingSteering.isEmpty, turn.stopReason != .refusal {
+                // The user said something while the model was answering: let it respond.
+                if !text.isEmpty { transcript.append(.thought(redactor.redact(text)), provider: provider.id) }
+                continue
+            }
             switch turn.stopReason {
             case .pauseTurn:
                 continue
@@ -300,6 +345,7 @@ final class AgentSession {
     private func executeInline(_ call: ToolCall, started: ContinuousClock.Instant) async throws -> ToolResult {
         try Task.checkCancellation()
         if escalationRequested { escalationRequested = false; throw AgentAbort.escalationRequested }
+        if steerRequested { steerRequested = false; throw AgentAbort.steered }
         if stepCount >= maxSteps || ContinuousClock.now - started > maxDuration { throw AgentAbort.budgetExhausted }
         stepCount += 1
         conversation.append(AgentMessage(role: .assistant, content: [.toolCall(call)]))
@@ -520,7 +566,7 @@ final class AgentSession {
         finalAnswer = answer
         phase = .idle
         statusText = "Done"
-        end()
+        end(completed: true)
     }
 
     private func finish(error message: String) {
@@ -529,16 +575,21 @@ final class AgentSession {
         finalAnswer = "⚠️ " + message
         phase = .error(message)
         statusText = message
-        end()
+        end(completed: false)
     }
 
-    private func end() {
+    /// Returns control to the user, then lets the app run the next queued prompt.
+    private func end(completed: Bool) {
         task = nil
+        steerRequested = false
+        let unsent = pendingSteering
+        pendingSteering = []
         recordVisitedHosts()
         app?.browser.navigationGate = nil
         answerPendingPrompts()
         app?.secrets.endTask()
         app?.arbiter.endTask()
+        app?.agentDidEnd(completed: completed, unsentMessages: unsent)
     }
 
     // MARK: Status text

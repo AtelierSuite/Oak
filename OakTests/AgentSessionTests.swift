@@ -154,6 +154,86 @@ struct AgentSessionTests {
         #expect(app.session.pendingQuestion == nil)
     }
 
+    /// Waits until the agent asks its ask_user question.
+    func waitForQuestion(_ app: AppModel) async throws {
+        for _ in 0..<100 where app.session.pendingQuestion == nil { try await Task.sleep(for: .milliseconds(20)) }
+        try #require(app.session.pendingQuestion != nil)
+    }
+
+    @Test func steeringReachesTheModelBeforeItsNextTurn() async throws {
+        let mock = MockProvider(steps: [
+            MockProvider.tool("ask_user", ["question": "Which size?"]),
+            { conv in
+                let steered = conv.messages.contains { $0.role == .user && $0.text.contains("Use the blue one") }
+                return [.textDelta(steered ? "steered" : "not steered"), .turnEnded(.endTurn)]
+            },
+        ])
+        let app = makeApp(mock)
+        app.session.start(prompt: "Buy a mug")
+        try await waitForQuestion(app)
+        #expect(app.promptText.isEmpty)
+        app.promptText = "Use the blue one"
+        app.submitPrompt()
+        #expect(app.promptText.isEmpty)
+        #expect(app.session.pendingSteering == ["Use the blue one"])
+        #expect(app.queuedPrompts.isEmpty)
+        app.session.answerQuestion("M")
+        await app.session.waitUntilFinished()
+
+        #expect(app.session.finalAnswer == "steered")
+        #expect(app.session.pendingSteering.isEmpty)
+        #expect(mock.requests.count == 2)
+        #expect(app.session.transcript.steps.contains { if case .userPrompt("Use the blue one") = $0.kind { true } else { false } })
+    }
+
+    @Test func queuedPromptRunsAsAFollowUpAfterTheTask() async throws {
+        let mock = MockProvider(steps: [
+            MockProvider.tool("ask_user", ["question": "Which size?"]),
+            MockProvider.answer("Bought it."),
+            { conv in
+                let first = conv.messages.first?.text ?? ""
+                let last = conv.messages.last?.text ?? ""
+                return [.textDelta("follow-up to \(first): \(last)"), .turnEnded(.endTurn)]
+            },
+        ])
+        let app = makeApp(mock)
+        app.session.start(prompt: "Buy a mug")
+        try await waitForQuestion(app)
+        app.promptText = "Now find a saucer"
+        app.submitPrompt(queue: true)
+        #expect(app.queuedPrompts.map(\.text) == ["Now find a saucer"])
+        #expect(app.session.pendingSteering.isEmpty)
+        app.session.answerQuestion("M")
+        await app.session.waitUntilFinished()
+
+        #expect(app.queuedPrompts.isEmpty)
+        #expect(mock.requests.count == 3)
+        #expect(app.session.finalAnswer == "follow-up to Buy a mug: Now find a saucer", "same conversation")
+        let kinds = app.session.transcript.steps.map(\.kind)
+        #expect(kinds.contains { if case .userPrompt("Buy a mug") = $0 { true } else { false } }, "transcript kept")
+        #expect(kinds.contains { if case .answer("Bought it.") = $0 { true } else { false } })
+        #expect(kinds.contains { if case .userPrompt("Now find a saucer") = $0 { true } else { false } })
+        #expect(app.arbiter.state == .user)
+    }
+
+    @Test func stopPutsUnsentMessagesBackInThePromptBar() async throws {
+        let mock = MockProvider(steps: [MockProvider.tool("ask_user", ["question": "Which size?"])])
+        let app = makeApp(mock)
+        app.session.start(prompt: "Buy a mug")
+        try await waitForQuestion(app)
+        app.promptText = "Blue, please"
+        app.submitPrompt()
+        app.promptText = "Then a saucer"
+        app.submitPrompt(queue: true)
+        app.session.stop()
+
+        #expect(!app.session.isRunning)
+        #expect(app.queuedPrompts.isEmpty)
+        #expect(app.session.pendingSteering.isEmpty)
+        #expect(app.promptText == "Blue, please\nThen a saucer")
+        #expect(mock.requests.count == 1, "nothing ran after Stop")
+    }
+
     @Test func contextHygieneElidesOldSnapshotsAndScreenshotsInBatches() {
         var conv = AgentConversation()
         var names: [String: String] = [:]
