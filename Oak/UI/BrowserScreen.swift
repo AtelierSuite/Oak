@@ -127,6 +127,7 @@ private extension BrowserScreen {
 #if os(iOS)
 /// The iOS bottom bar: the prompt field takes whatever width the menu button leaves.
 private struct PromptBottomBar: View {
+    @Environment(AppModel.self) private var app
     /// Matches the height of a system bottom-bar capsule (the field's height on one line).
     static let height: CGFloat = 48
 
@@ -136,14 +137,20 @@ private struct PromptBottomBar: View {
             HStack(alignment: .bottom, spacing: 12) {
                 PromptBar()
                     .frame(maxWidth: .infinity, minHeight: Self.height)
+                    // The text field only responds on its own line of text; a tap anywhere
+                    // else in the capsule (insets, padding) focuses it too. Behind the bar's
+                    // content so the field and Send keep their own taps.
+                    .background {
+                        Color.clear
+                            .contentShape(.rect)
+                            .onTapGesture { app.focusPrompt() }
+                    }
                     // A capsule on one line, a rounded rectangle once the text wraps.
                     .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Self.height / 2))
-                BrowserMenu()
+                BrowserMenu(hitSize: Self.height)
                     .labelStyle(.iconOnly)
                     .font(.title3)
                     .tint(.primary)
-                    .frame(width: Self.height, height: Self.height)
-                    .contentShape(.circle)
                     .glassEffect(.regular.interactive(), in: .circle)
             }
         }

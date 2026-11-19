@@ -9,6 +9,10 @@ enum MenuSheet: String, Identifiable {
 /// The ⋯ menu (#3): page actions (locked while the agent has control), then Skills and Settings.
 struct BrowserMenu: View {
     @Environment(AppModel.self) private var app
+    /// When set, the label fills a circle of this diameter and all of it is tappable. Sizing
+    /// has to happen inside the label: a frame or content shape applied to the `Menu` itself
+    /// doesn't widen what it responds to, leaving only the glyph tappable.
+    var hitSize: CGFloat?
     #if os(macOS)
     @Environment(\.openSettings) private var openSettings
     #endif
@@ -45,7 +49,13 @@ struct BrowserMenu: View {
                 }
             }
         } label: {
-            Label("Menu", systemImage: "ellipsis")
+            if let hitSize {
+                Label("Menu", systemImage: "ellipsis")
+                    .frame(width: hitSize, height: hitSize)
+                    .contentShape(.circle)
+            } else {
+                Label("Menu", systemImage: "ellipsis")
+            }
         }
         .menuOrder(.fixed)
         .accessibilityIdentifier("menuButton")
