@@ -131,6 +131,8 @@ private struct PromptBottomBar: View {
     /// Matches the height of a system bottom-bar capsule (the field's height on one line).
     static let height: CGFloat = 48
     static let keyboardGap: CGFloat = 8
+    /// What `.buttonStyle(.glass)` adds around the ⋯ label, both sides together.
+    static let menuButtonPadding: CGFloat = 15
     @State private var keyboardShown = false
 
     var body: some View {
@@ -147,13 +149,18 @@ private struct PromptBottomBar: View {
                             .contentShape(.rect)
                             .onTapGesture { app.focusPrompt() }
                     }
-                    // A capsule on one line, a rounded rectangle once the text wraps.
-                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Self.height / 2))
-                BrowserMenu(hitSize: Self.height)
+                    // A capsule on one line, a rounded rectangle once the text wraps. Not
+                    // .interactive(): interactive glass kept taking touches meant for the open
+                    // ⋯ menu wherever its rows overlapped the capsule.
+                    .glassEffect(.regular, in: .rect(cornerRadius: Self.height / 2))
+                // The system glass button style; it pads the label, so the label is sized to
+                // leave the whole circle at the bar's height.
+                BrowserMenu(hitSize: Self.height - Self.menuButtonPadding)
                     .labelStyle(.iconOnly)
                     .font(.title3)
                     .tint(.primary)
-                    .glassEffect(.regular.interactive(), in: .circle)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
             }
         }
         .frame(maxWidth: 640)
