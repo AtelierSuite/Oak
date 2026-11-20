@@ -10,6 +10,9 @@ struct WebViewContainer: UIViewRepresentable {
     func makeUIView(context: Context) -> OakWebView {
         // The status line floats over the page in a top safe-area bar: blur under it softly.
         engine.webView.scrollView.topEdgeEffect.style = .soft
+        // The web view ignores the safe area; `BrowserEngine.setObscuredInsets` insets it for
+        // the bars instead, so UIKit mustn't add the (zero) safe area on top.
+        engine.webView.scrollView.contentInsetAdjustmentBehavior = .never
         return engine.webView
     }
     func updateUIView(_ uiView: OakWebView, context: Context) {}

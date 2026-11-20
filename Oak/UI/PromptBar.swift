@@ -179,34 +179,6 @@ private struct BarActionButton: View {
     }
 }
 
-/// One line of agent progress at the top of the page. Tapping it opens the transcript.
-struct StatusLine: View {
-    @Environment(AppModel.self) private var app
-    @Binding var showTranscript: Bool
-
-    var body: some View {
-        if !app.session.statusText.isEmpty || !app.session.transcript.isEmpty {
-            Button { showTranscript = true } label: {
-                HStack(spacing: 4) {
-                    Text(app.session.statusText.isEmpty ? "Show steps" : app.session.statusText)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2)
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .glassEffect(.regular, in: .capsule)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Shows the steps the agent took")
-            .accessibilityIdentifier("statusText")
-        }
-    }
-}
-
 /// Slash-command autocomplete next to the prompt bar (#13).
 struct SlashAutocompleteHost: View {
     @Environment(AppModel.self) private var app

@@ -1,10 +1,11 @@
 import SwiftUI
 
 /// The main screen: a full-screen web view with the prompt bar in a glass bottom bar on iOS
-/// (#3) and in the window toolbar on macOS. Agent progress sits at the top.
+/// (#3) and in the window toolbar on macOS. Agent progress and controls sit in one top bar.
 struct BrowserScreen: View {
     @Environment(AppModel.self) private var app
     @State private var showTranscript = false
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         content
@@ -38,8 +39,12 @@ private extension BrowserScreen {
     var webView: some View {
         WebViewContainer(engine: app.browser)
             .accessibilityIdentifier("webView")
-            .overlay(alignment: .top) { LoadingBar(progress: app.browser.estimatedProgress,
-                                                   isLoading: app.browser.isLoading) }
+    }
+
+    /// Pinned to the top of the visible page: under the top bar, not under the status bar.
+    var loadingBar: some View {
+        LoadingBar(progress: app.browser.estimatedProgress, isLoading: app.browser.isLoading)
+            .frame(maxHeight: .infinity, alignment: .top)
     }
 
     var answerCard: some View {
@@ -54,6 +59,8 @@ private extension BrowserScreen {
             ZStack(alignment: .bottom) {
                 webView.ignoresSafeArea()
 
+                loadingBar
+
                 ControlOverlay()
 
                 VStack(spacing: 8) {
@@ -67,12 +74,19 @@ private extension BrowserScreen {
                 .frame(maxWidth: 720)
                 .animation(.snappy, value: app.session.finalAnswer)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
-                app.browser.setBottomObscuredInset($0)
+            // Everything the bars, status bar, home indicator and keyboard cover (the web view
+            // itself ignores the safe area to draw under them).
+            .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets in
+                let ltr = layoutDirection == .leftToRight
+                app.browser.setObscuredInsets(top: insets.top,
+                                              left: ltr ? insets.leading : insets.trailing,
+                                              bottom: insets.bottom,
+                                              right: ltr ? insets.trailing : insets.leading)
             }
             .safeAreaBar(edge: .top) {
-                StatusLine(showTranscript: $showTranscript)
-                    .padding(.top, 4)
+                AgentTopBar(showTranscript: $showTranscript,
+                            padding: EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+                    .frame(maxWidth: 640)
                     .frame(maxWidth: .infinity)
             }
             // A bar inset rather than a .bottomBar toolbar: the system bar sizes a custom field
@@ -89,10 +103,13 @@ private extension BrowserScreen {
         ZStack {
             webView
 
+            loadingBar
+
             ControlOverlay()
 
             VStack(spacing: 6) {
-                StatusLine(showTranscript: $showTranscript)
+                AgentTopBar(showTranscript: $showTranscript)
+                    .padding(.horizontal, 12)
                 SlashAutocompleteHost()
             }
             .padding(.top, 8)
