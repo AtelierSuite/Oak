@@ -10,6 +10,10 @@ import AppKit
 @MainActor
 enum DebugHarness {
     static func runIfRequested(app: AppModel) {
+        // `-OakStartURL <url>` opens a page at launch, for layout checks.
+        if let start = UserDefaults.standard.string(forKey: "OakStartURL") {
+            Task { _ = try? await app.browser.navigate(to: start) }
+        }
         guard let name = UserDefaults.standard.string(forKey: "OakHarness") else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5)) // let the window appear

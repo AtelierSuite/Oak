@@ -133,13 +133,36 @@ final class BrowserEngine: NSObject {
         syncState()
     }
 
-    /// Tells WebKit how much of the bottom of the view the bar covers, so pages can scroll
-    /// their content above it while still drawing edge to edge.
-    func setBottomObscuredInset(_ height: CGFloat) {
-        var insets = webView.obscuredContentInsets
-        guard abs(insets.bottom - height) > 0.5 else { return }
-        insets.bottom = height
+    /// Tells WebKit which edges of the view the system and Oak's bars cover, so pages lay out
+    /// and scroll their content clear of them while still drawing edge to edge underneath.
+    /// The web view ignores the safe area (so it can sit under the glass bars), which leaves its
+    /// own safe-area insets at zero; these come from SwiftUI's safe area instead.
+    func setObscuredInsets(top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) {
+        #if os(iOS)
+        let insets = UIEdgeInsets(top: top, left: left, bottom: bottom, right: right)
+        let scrollView = webView.scrollView
+        let current = scrollView.contentInset
+        func same(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) <= 0.5 }
+        guard !(same(current.top, top) && same(current.left, left)
+                && same(current.bottom, bottom) && same(current.right, right)) else { return }
+        // A page scrolled to the top stays at the top when a bar appears or grows, rather than
+        // sliding under it.
+        let wasAtTop = scrollView.contentOffset.y <= -current.top + 1
+        // The scroll view's inset sets how far content scrolls (so the end of the page clears
+        // the bottom bar); the obscured insets tell WebKit what's visible, for fixed-position
+        // elements and scrolling things into view.
+        scrollView.contentInset = insets
+        scrollView.scrollIndicatorInsets = insets
         webView.obscuredContentInsets = insets
+        if wasAtTop, !scrollView.isTracking {
+            scrollView.contentOffset.y = -top
+        }
+        #else
+        let current = webView.obscuredContentInsets
+        guard current.top != top || current.left != left || current.bottom != bottom || current.right != right
+        else { return }
+        webView.obscuredContentInsets = NSEdgeInsets(top: top, left: left, bottom: bottom, right: right)
+        #endif
     }
 
     /// Loads the bundled welcome page as `about:blank`.
