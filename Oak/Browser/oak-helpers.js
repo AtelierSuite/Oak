@@ -16,24 +16,117 @@
   const elementByRef = new Map(); // ref -> WeakRef<Element>
   let nextRef = 1;
 
+  // Fingerprints let a ref follow its element when a framework re-renders it (#48).
+  const fingerprints = new Map(); // ref -> { tag, role, name, context }
+  let reresolved = [];
+
   function refFor(el) {
     let ref = refByElement.get(el);
     if (!ref) {
       ref = "e" + (nextRef++);
       refByElement.set(el, ref);
       elementByRef.set(ref, new WeakRef(el));
+      fingerprints.set(ref, fingerprint(el));
     }
     return ref;
   }
 
-  function resolve(ref) {
-    const weak = elementByRef.get(String(ref));
+  // `strict` skips re-resolution (secret filling must hit the exact element it was given).
+  function resolve(ref, strict) {
+    ref = String(ref);
+    const weak = elementByRef.get(ref);
     const el = weak && weak.deref();
-    if (!el || !el.isConnected) {
-      if (weak) { elementByRef.delete(String(ref)); }
-      return null;
+    if (el && el.isConnected) { return el; }
+    const found = strict ? null : refind(ref);
+    if (!found) { return null; }
+    elementByRef.set(ref, new WeakRef(found));
+    if (!refByElement.has(found)) { refByElement.set(found, ref); }
+    if (reresolved.indexOf(ref) === -1) { reresolved.push(ref); }
+    return found;
+  }
+
+  function missing(ref) {
+    return fingerprints.has(String(ref))
+      ? "Element " + ref + " is gone (the page re-rendered or removed it) and no unique match was found; take a new snapshot"
+      : "No element with ref " + ref + "; take a new snapshot";
+  }
+
+  function takeReresolved() {
+    const out = reresolved;
+    reresolved = [];
+    return out;
+  }
+
+  function fingerprint(el, role, name) {
+    return {
+      tag: el.tagName,
+      role: role || el.getAttribute("role") || implicitRole(el),
+      name: name != null ? name : accessibleName(el),
+      context: contextOf(el),
+    };
+  }
+
+  // The text of the nearest ancestor that says more than the element itself (a list row, a card),
+  // to tell apart elements with the same role and name.
+  function contextOf(el) {
+    const own = boundedText(el, 200);
+    let p = el.parentElement;
+    for (let i = 0; p && i < 4; i++, p = p.parentElement) {
+      const t = boundedText(p, 200);
+      if (t !== own) { return t; }
     }
-    return el;
+    return "";
+  }
+
+  function boundedText(node, limit) {
+    let s = "";
+    const walker = (node.ownerDocument || document).createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n && s.length < limit; n = walker.nextNode()) {
+      const p = n.parentNode && n.parentNode.nodeName;
+      if (p === "SCRIPT" || p === "STYLE") { continue; }
+      s += n.data + " ";
+    }
+    return s.replace(/\s+/g, " ").trim().slice(0, limit);
+  }
+
+  function eachDeep(root, selector, fn) {
+    for (const el of root.querySelectorAll(selector)) { fn(el); }
+    for (const host of root.querySelectorAll("*")) {
+      if (host.shadowRoot) { eachDeep(host.shadowRoot, selector, fn); }
+      if (host.tagName === "IFRAME") {
+        try { if (host.contentDocument) { eachDeep(host.contentDocument, selector, fn); } } catch (e) {}
+      }
+    }
+  }
+
+  function refind(ref) {
+    const fp = fingerprints.get(ref);
+    if (!fp || (!fp.name && !fp.context)) { return null; }
+    const matches = [];
+    eachDeep(document, fp.tag, (el) => {
+      if (!el.getClientRects().length) { return; }
+      if ((el.getAttribute("role") || implicitRole(el)) !== fp.role) { return; }
+      if (accessibleName(el) !== fp.name) { return; }
+      matches.push(el);
+    });
+    if (matches.length === 1) { return matches[0]; }
+    if (matches.length > 1) {
+      // The surrounding text may have changed too (a row now says "(done)"), so pick the clearly
+      // most similar one.
+      const scored = matches.map(el => ({ el, score: similarity(contextOf(el), fp.context) }))
+        .sort((a, b) => b.score - a.score);
+      if (scored[0].score >= 0.5 && scored[0].score > scored[1].score) { return scored[0].el; }
+    }
+    return null;
+  }
+
+  function similarity(a, b) {
+    const words = s => new Set(s.toLowerCase().split(/\s+/).filter(Boolean));
+    const x = words(a), y = words(b);
+    if (!x.size && !y.size) { return 1; }
+    let shared = 0;
+    for (const w of x) { if (y.has(w)) { shared++; } }
+    return shared / (x.size + y.size - shared);
   }
 
   // MARK: Activity (#47) --------------------------------------------------------
@@ -274,8 +367,10 @@
       if (options.viewportOnly && !inView && !LANDMARK_ROLES.has(role)) { return { depth, pointer }; }
       const name = accessibleName(el);
       if (role === "clickable" && !name) { return { depth, pointer }; }
+      const ref = refFor(el);
+      fingerprints.set(ref, fingerprint(el, role, name));
       const item = {
-        ref: refFor(el), role, name, depth,
+        ref, role, name, depth,
         tag: el.tagName.toLowerCase(),
         rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) },
         inViewport: inView,
@@ -477,7 +572,8 @@
     let el;
     if (ref) {
       el = resolve(ref);
-      if (!el) { throw new Error("No element with ref " + ref + " (take a new snapshot)"); }
+      reresolved = [];
+      if (!el) { throw new Error(missing(ref)); }
     } else {
       el = document.querySelector("main, [role=main], article") || document.body;
     }
@@ -613,7 +709,7 @@
     let el = null;
     if (target.ref) {
       el = resolve(target.ref);
-      if (!el) { return { ok: false, error: "No element with ref " + target.ref + "; take a new snapshot" }; }
+      if (!el) { return { ok: false, error: missing(target.ref) }; }
       el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
       const r = rectOf(el);
       if (r.width === 0 && r.height === 0) { return { ok: false, error: "Element " + target.ref + " is not visible" }; }
@@ -817,7 +913,7 @@
 
   function scrollAction(ref, dx, dy) {
     let el = ref ? resolve(ref) : null;
-    if (ref && !el) { return { ok: false, error: "No element with ref " + ref }; }
+    if (ref && !el) { return { ok: false, error: missing(ref) }; }
     if (!el) { el = document.scrollingElement || document.documentElement; }
     else {
       // Scroll the nearest scrollable ancestor of the element.
@@ -835,7 +931,7 @@
 
   function selectOption(ref, option) {
     const el = resolve(ref);
-    if (!el) { return { ok: false, error: "No element with ref " + ref }; }
+    if (!el) { return { ok: false, error: missing(ref) }; }
     if (el.tagName !== "SELECT") { return { ok: false, error: "Element " + ref + " is not a <select>; click it instead" }; }
     const want = String(option).trim().toLowerCase();
     const opts = Array.from(el.options);
@@ -887,7 +983,7 @@
   // The secret arrives as a callAsyncJavaScript argument and is never returned.
 
   function secretTargetInfo(ref) {
-    const el = resolve(ref);
+    const el = resolve(ref, true);
     if (!el) { return { ok: false, error: "No element with ref " + ref + " (take a new snapshot)" }; }
     const editable = editableOf(el);
     if (!editable || editable.isContentEditable) { return { ok: false, error: "Element " + ref + " is not a text input" }; }
@@ -896,7 +992,7 @@
 
   function fillSecret(ref, secret, submitRef, expectedHost) {
     if (location.host !== expectedHost) { return { ok: false, error: "The page changed before the secret could be filled" }; }
-    const target = resolve(ref);
+    const target = resolve(ref, true);
     const el = target && editableOf(target);
     if (!el || el.isContentEditable) { return { ok: false, error: "The input is no longer on the page" }; }
     el.scrollIntoView({ block: "center", behavior: "instant" });
@@ -909,7 +1005,7 @@
     if (!ok || el.value !== secret) { nativeSetValue(el, secret); }
     let submitted = false;
     if (submitRef) {
-      const btn = resolve(submitRef);
+      const btn = resolve(submitRef, true);
       if (btn) {
         const r = click({ ref: submitRef }, "left", 1);
         submitted = !!r.ok;
@@ -937,7 +1033,7 @@
       if (!isPassword && inViewport(rectOf(el))) { out.visibleNonPassword = true; }
     }
     if (ref) {
-      const t = resolve(ref);
+      const t = resolve(ref, true);
       if (t) {
         out.targetContainsSecret = filled.some(el => isAncestorOrSelf(t, el) || (el.form && (t === el.form || isAncestorOrSelf(t, el.form))));
       }
@@ -953,7 +1049,7 @@
       version: 1,
       refFor, resolve, rectOf, inViewport, accessibleName, implicitRole, isSecretField,
       deepActiveElement, deepQuery, snapshot, readText, checkAny, elementAtPoint, clip,
-      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, describe,
+      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, takeReresolved, describe,
       secretTargetInfo, fillSecret, secretGuard,
     }),
     writable: false, configurable: false, enumerable: false,

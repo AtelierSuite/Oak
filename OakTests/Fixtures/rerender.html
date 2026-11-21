@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Re-render</title></head>
+<body>
+<h1>Tasks</h1>
+<ul id="list"></ul>
+<button id="save">Save</button>
+<p id="out"></p>
+<script>
+const tasks = [{ title: "Buy milk", done: false }, { title: "Walk dog", done: false }, { title: "Walk dog", done: false }];
+function render() {
+  // Rebuilds every row, like a framework that re-keys its list.
+  document.getElementById("list").innerHTML = tasks.map((t, i) =>
+    `<li><span>${t.title}${t.done ? " (done)" : ""}</span> <button data-i="${i}">Done</button></li>`).join("");
+  for (const b of document.querySelectorAll("#list button")) {
+    b.onclick = () => { tasks[Number(b.dataset.i)].done = true; render(); };
+  }
+}
+render();
+document.getElementById("save").onclick = () => {
+  const s = document.getElementById("save");
+  const fresh = s.cloneNode(true);
+  fresh.onclick = () => { document.getElementById("out").textContent = "Saved"; };
+  s.replaceWith(fresh);
+  document.getElementById("out").textContent = "Saving";
+};
+</script>
+</body>
+</html>

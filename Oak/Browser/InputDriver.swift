@@ -240,12 +240,16 @@ class JSInputDriver: InputDriver {
         } catch JSBridgeError.dialogOpened {
             // The action opened a modal dialog; that is its effect.
         }
+        let refs = (try? await engine.bridge.callHelper("takeReresolved", [], timeout: 3))?.arrayValue?.compactMap(\.stringValue) ?? []
         let navError = await settle(stream: stream, counterBefore: counter)
         let busy = engine.pendingDialog == nil ? await waitForQuiet(since: before) : nil
 
         var report = ActionReport(detail: detail, urlChanged: false, newURL: nil, domChanged: false,
                                   dialog: engine.pendingDialog?.summary, focused: nil, navigationError: navError,
                                   stillBusy: busy)
+        if !refs.isEmpty {
+            report.detail += " (\(refs.joined(separator: ", ")) re-found after the page re-rendered \(refs.count == 1 ? "it" : "them"))"
+        }
         if let note = result["note"]?.stringValue { report.detail += ". " + note }
         if let effect = result["effect"]?.stringValue { report.detail += " (\(effect))" }
         if let method = result["method"]?.stringValue, method != "insertText" { report.detail += " via \(method)" }
