@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Inputs</title></head>
+<body>
+<label>Phone <input id="phone"></label>
+<label>Zip <input id="zip" maxlength="5"></label>
+<label>Plain <input id="plain"></label>
+<label>Password <input id="pw" type="password" maxlength="4"></label>
+<label>Size <select id="size"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select></label>
+<label>Locked <select id="locked"><option value="a">Standard</option><option value="b">Express</option></select></label>
+<button id="trusted">Verify</button>
+<p id="out"></p>
+<script>
+const phone = document.getElementById("phone");
+phone.addEventListener("input", () => {
+  const d = phone.value.replace(/\D/g, "").slice(0, 10);
+  phone.value = d.length > 6 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d;
+});
+const locked = document.getElementById("locked");
+locked.addEventListener("change", () => { setTimeout(() => { locked.value = "a"; }, 50); });
+document.getElementById("trusted").addEventListener("click", (e) => {
+  if (e.isTrusted) { document.getElementById("out").textContent = "Verified"; }
+});
+</script>
+</body>
+</html>

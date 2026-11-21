@@ -49,7 +49,7 @@ final class MacNativeInputDriver: JSInputDriver {
             try sendKey(characters: "a", keyCode: UInt16(kVK_ANSI_A), modifiers: .command)
             try sendKey(characters: "\u{7f}", keyCode: UInt16(kVK_Delete), modifiers: [])
         }
-        return try await perform("Typed \(text.count) characters") {
+        let report = try await perform("Typed \(text.count) characters") {
             for ch in text {
                 let s = String(ch)
                 if s == "\n" {
@@ -60,6 +60,8 @@ final class MacNativeInputDriver: JSInputDriver {
             }
             return ["ok": true]
         }
+        // The click above focused the target; read back whatever is focused now.
+        return await checkTyped(text, ref: nil, clearFirst: clearFirst, report: report)
     }
 
     // MARK: Events
