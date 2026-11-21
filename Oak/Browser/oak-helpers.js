@@ -41,15 +41,24 @@
   // stack of timestamps: long-lived requests (polling) sit at the bottom and stay older than
   // any action, so they don't hold up `quiet`.
 
+  let changeMark = null;
   const pendingRequests = [];
   let lastActivity = 0;
   const touch = () => { lastActivity = performance.now(); };
   document.addEventListener("oak:netstart", () => { pendingRequests.push(performance.now()); touch(); }, true);
   document.addEventListener("oak:netend", () => { pendingRequests.pop(); touch(); }, true);
-  new MutationObserver((records) => {
+  function noteMutations(records) {
     // Inline style churn (animations, carousels) isn't content changing.
     if (records.some(r => r.type !== "attributes" || r.attributeName !== "style")) { touch(); }
-  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    if (changeMark && changeMark.nodes.length < 300) {
+      for (const r of records) {
+        if (r.type === "childList") { for (const n of r.addedNodes) { changeMark.nodes.push(n); } }
+        else if (r.type === "characterData") { changeMark.nodes.push(r.target); }
+      }
+    }
+  }
+  const mutationObserver = new MutationObserver(noteMutations);
+  mutationObserver.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 
   function busyIndicator() {
     for (const el of document.querySelectorAll("[aria-busy=true]")) {
@@ -281,6 +290,7 @@
       const expanded = el.getAttribute("aria-expanded");
       if (expanded != null) { item.expanded = expanded === "true"; }
       if (el === active) { item.focused = true; }
+      if (el.getAttribute("aria-invalid") === "true") { item.invalid = true; }
       if (isHeading) { item.level = parseInt(el.getAttribute("aria-level") || el.tagName.slice(1), 10) || 2; }
       if (role === "link" && options.includeHref) { item.href = clip(el.getAttribute("href"), 80); }
       if (isSecretField(el)) { item.secret = true; }
@@ -331,6 +341,7 @@
     if (it.expanded === true) { flags.push("expanded"); }
     if (it.expanded === false) { flags.push("collapsed"); }
     if (it.focused) { flags.push("focused"); }
+    if (it.invalid) { flags.push("invalid"); }
     if (it.secret) { flags.push("secret"); }
     if (!it.inViewport && !it.landmark) { flags.push("offscreen"); }
     if (flags.length) { line += " (" + flags.join(", ") + ")"; }
@@ -381,6 +392,77 @@
       title: document.title,
       viewport: { width: window.innerWidth, height: window.innerHeight },
     };
+  }
+
+  // MARK: Changes (#49) ----------------------------------------------------------
+  // `markChanges` records the visible elements before an action; `changes` lists what appeared,
+  // changed or disappeared, plus text added to the page, once it has settled.
+
+  function changeItems() {
+    const items = new Map();
+    for (const it of collect({ viewportOnly: true }).elements) {
+      if (it.landmark && it.role !== "dialog" && it.role !== "alertdialog") { continue; }
+      items.set(it.ref, formatItem(Object.assign({}, it, { depth: 0, focused: false }), {}));
+    }
+    return items;
+  }
+
+  function markChanges() {
+    changeMark = { items: changeItems(), nodes: [] };
+    return true;
+  }
+
+  function addedText(mark, listed) {
+    const elements = new Set();
+    for (const n of mark.nodes) {
+      const el = n.nodeType === 1 ? n : n.parentElement;
+      if (el && el.isConnected) { elements.add(el); }
+    }
+    const out = [];
+    for (const el of elements) {
+      // Report only the outermost changed element.
+      let outer = false;
+      for (let p = el.parentElement; p; p = p.parentElement) { if (elements.has(p)) { outer = true; break; } }
+      if (outer || !el.getClientRects().length) { continue; }
+      if (el.querySelector && (el.matches("[data-oak-secret], input[type=password]") ||
+          el.querySelector("[data-oak-secret], input[type=password]"))) { continue; }
+      const text = clip(cleanText(el.innerText).replace(/\n/g, " · "), 120);
+      if (!text || listed.some(l => l.includes(JSON.stringify(text)))) { continue; }
+      if (out.indexOf(text) === -1) { out.push(text); }
+      if (out.length >= 5) { break; }
+    }
+    return out.map(t => "+ text " + JSON.stringify(t));
+  }
+
+  function changes(maxLines) {
+    const mark = changeMark;
+    changeMark = null;
+    if (!mark) { return null; }
+    noteMutationsFrom(mark);
+    const after = changeItems();
+    const added = [], changed = [], removed = [];
+    for (const [ref, line] of after) {
+      const before = mark.items.get(ref);
+      if (before === undefined) { added.push("+ " + line); }
+      else if (before !== line) { changed.push("~ " + line); }
+    }
+    for (const [ref, line] of mark.items) { if (!after.has(ref)) { removed.push("- " + line); } }
+    const listed = added.concat(changed, removed);
+    const lines = added.concat(changed, addedText(mark, listed), removed);
+    const max = maxLines || 20;
+    if (lines.length > max) {
+      const more = lines.length - max;
+      return lines.slice(0, max).concat(["… and " + more + " more changes; take a snapshot"]);
+    }
+    return lines;
+  }
+
+  function noteMutationsFrom(mark) {
+    const pending = mutationObserver.takeRecords();
+    const saved = changeMark;
+    changeMark = mark;
+    noteMutations(pending);
+    changeMark = saved;
   }
 
   // MARK: Text -----------------------------------------------------------------
@@ -871,7 +953,7 @@
       version: 1,
       refFor, resolve, rectOf, inViewport, accessibleName, implicitRole, isSecretField,
       deepActiveElement, deepQuery, snapshot, readText, checkAny, elementAtPoint, clip,
-      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, describe,
+      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, describe,
       secretTargetInfo, fillSecret, secretGuard,
     }),
     writable: false, configurable: false, enumerable: false,

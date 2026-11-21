@@ -37,8 +37,12 @@ enum BrowserTools {
         return nil
     }
 
-    private static func report(_ r: ActionReport) -> ToolResult {
-        var result = ToolResult.text(r.text)
+    private static func report(_ r: ActionReport, _ b: BrowserEngine) -> ToolResult {
+        var text = r.text
+        if !r.changes.isEmpty {
+            text += "\nChanges:\n" + pageContent(r.changes.joined(separator: "\n"), source: b.url?.absoluteString ?? "")
+        }
+        var result = ToolResult.text(text)
         result.noEffect = r.hadNoEffect
         return result
     }
@@ -136,7 +140,7 @@ enum BrowserTools {
         let b = try browser(c)
         let t = try target(input, b)!
         let button = input.string("button").flatMap(MouseButton.init(rawValue:)) ?? .left
-        return report(try await b.input.click(t, button: button, clickCount: input.int("click_count") ?? 1))
+        return report(try await b.input.click(t, button: button, clickCount: input.int("click_count") ?? 1), b)
     }
 
     static let type = ClosureTool(ToolSpec(
@@ -149,7 +153,7 @@ enum BrowserTools {
         requiresPageLock: true)) { input, c in
         let b = try browser(c)
         let t = try target(input, b, required: false)
-        return report(try await b.input.type(try input.requiredString("text"), into: t, clearFirst: input.bool("clear_first") ?? true))
+        return report(try await b.input.type(try input.requiredString("text"), into: t, clearFirst: input.bool("clear_first") ?? true), b)
     }
 
     static let pressKey = ClosureTool(ToolSpec(
@@ -160,7 +164,7 @@ enum BrowserTools {
         let b = try browser(c)
         let keys = try input.requiredString("keys")
         guard let combo = KeyCombo(parsing: keys) else { throw InputError.failed("Unknown key combination '\(keys)'") }
-        return report(try await b.input.press(combo))
+        return report(try await b.input.press(combo), b)
     }
 
     static let scroll = ClosureTool(ToolSpec(
@@ -173,7 +177,7 @@ enum BrowserTools {
         requiresPageLock: true)) { input, c in
         let b = try browser(c)
         let t = try target(input, b, required: false)
-        return report(try await b.input.scroll(t, dx: input.double("dx") ?? 0, dy: input.double("dy") ?? 600))
+        return report(try await b.input.scroll(t, dx: input.double("dx") ?? 0, dy: input.double("dy") ?? 600), b)
     }
 
     static let hover = ClosureTool(ToolSpec(
@@ -182,7 +186,7 @@ enum BrowserTools {
         inputSchema: .object(properties: targetProps),
         requiresPageLock: true)) { input, c in
         let b = try browser(c)
-        return report(try await b.input.hover(try target(input, b)!))
+        return report(try await b.input.hover(try target(input, b)!), b)
     }
 
     static let selectOption = ClosureTool(ToolSpec(
@@ -191,7 +195,7 @@ enum BrowserTools {
         inputSchema: .object(properties: [.init("ref", .string()), .init("option", .string())]),
         requiresPageLock: true)) { input, c in
         let b = try browser(c)
-        return report(try await b.input.select(.ref(try input.requiredString("ref")), option: try input.requiredString("option")))
+        return report(try await b.input.select(.ref(try input.requiredString("ref")), option: try input.requiredString("option")), b)
     }
 
     // MARK: JS, waiting, dialogs

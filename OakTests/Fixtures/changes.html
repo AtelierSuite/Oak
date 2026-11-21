@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Changes</title></head>
+<body>
+<button id="open">Open dialog</button>
+<button id="menu" aria-expanded="false">Menu</button>
+<form id="f" novalidate>
+  <label>Email <input id="email" type="email"></label>
+  <button id="submit">Submit</button>
+  <p id="error"></p>
+</form>
+<button id="remove">Remove me</button>
+<button id="many">Add many</button>
+<p>Cart (<span id="count">0</span>)</p>
+<button id="add">Add to cart</button>
+<div id="list"></div>
+<script>
+document.getElementById("open").onclick = () => {
+  const d = document.createElement("div");
+  d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Confirm order");
+  d.innerHTML = '<p>Are you sure?</p><button>Confirm</button>';
+  document.body.prepend(d);
+};
+document.getElementById("menu").onclick = (e) => {
+  e.target.setAttribute("aria-expanded", "true");
+  e.target.textContent = "Menu (open)";
+};
+document.getElementById("f").onsubmit = (e) => {
+  e.preventDefault();
+  const email = document.getElementById("email");
+  email.setAttribute("aria-invalid", "true");
+  document.getElementById("error").textContent = "Email is invalid";
+};
+document.getElementById("remove").onclick = (e) => e.target.remove();
+document.getElementById("add").onclick = () => {
+  const c = document.getElementById("count"); c.firstChild.data = String(Number(c.textContent) + 1);
+};
+document.getElementById("many").onclick = () => {
+  for (let i = 0; i < 40; i++) { const b = document.createElement("button"); b.textContent = "Item " + i; document.getElementById("list").append(b); }
+};
+</script>
+</body>
+</html>
