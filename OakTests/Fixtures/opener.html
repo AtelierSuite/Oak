@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Shop</title></head>
+<body>
+<button id="signin">Sign in with Popup</button>
+<a id="docs" href="/docs-page" target="_blank">Open docs</a>
+<p id="status">Signed out</p>
+<script>
+document.getElementById("signin").onclick = () => {
+  window.open("/popup-login", "login", "width=420,height=600");
+};
+window.addEventListener("message", (e) => {
+  if (e.data && e.data.user) { document.getElementById("status").textContent = "Signed in as " + e.data.user; }
+});
+</script>
+</body>
+</html>

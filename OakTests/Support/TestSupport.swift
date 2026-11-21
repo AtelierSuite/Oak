@@ -55,6 +55,13 @@ enum TestBrowser {
         vc.view.frame = frame
         engine.webView.frame = frame
         vc.view.addSubview(engine.webView)
+        // Keep the active tab (#51) on screen.
+        engine.onActiveTabChange = { [weak view = vc.view] active in
+            guard let view else { return }
+            view.subviews.forEach { $0.removeFromSuperview() }
+            active.frame = view.bounds
+            view.addSubview(active)
+        }
         window.rootViewController = vc
         window.isHidden = false
         windows.append(window)
@@ -62,6 +69,10 @@ enum TestBrowser {
         let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
         engine.webView.frame = frame
         window.contentView = engine.webView
+        engine.onActiveTabChange = { [weak window] active in
+            active.frame = frame
+            window?.contentView = active
+        }
         window.orderFront(nil)
         windows.append(window)
         #endif

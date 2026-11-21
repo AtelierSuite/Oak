@@ -38,6 +38,26 @@ struct BrowserMenu: View {
                         .disabled(true)
                 }
             }
+            if app.browser.tabs.count > 1 {
+                Section("Tabs") {
+                    ForEach(app.browser.tabInfos, id: \.id) { tab in
+                        Button {
+                            app.browser.activateTab(id: tab.id)
+                        } label: {
+                            if tab.isActive {
+                                Label(tab.title.isEmpty ? tab.url : tab.title, systemImage: "checkmark")
+                            } else {
+                                Text(tab.title.isEmpty ? tab.url : tab.title)
+                            }
+                        }
+                        .disabled(locked)
+                    }
+                    Button("Close Tab", systemImage: "xmark") {
+                        app.browser.closeTab(id: app.browser.tabID(app.browser.webView))
+                    }
+                    .disabled(locked)
+                }
+            }
             Section {
                 Button("Skills", systemImage: "puzzlepiece.extension") { app.presentedSheet = .skills }
                 Button("Settings", systemImage: "gearshape") {

@@ -37,7 +37,7 @@ struct BrowserScreen: View {
 
 private extension BrowserScreen {
     var webView: some View {
-        WebViewContainer(engine: app.browser)
+        WebViewContainer(active: app.browser.webView)
             .accessibilityIdentifier("webView")
     }
 

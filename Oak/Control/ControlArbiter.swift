@@ -86,7 +86,7 @@ final class ControlArbiter {
 
     private func apply(from old: State) {
         let locked = state == .agent
-        browser?.webView.isUserInputLocked = locked
+        browser?.setUserInputLocked(locked)
         browser?.agentHandlesDialogs = locked
         announce()
     }

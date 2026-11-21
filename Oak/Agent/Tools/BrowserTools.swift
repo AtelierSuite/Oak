@@ -8,7 +8,7 @@ enum BrowserTools {
     static let readTextMax = 12000
 
     static func all() -> [any AgentTool] {
-        [navigate, goBack, goForward, reload, snapshot, screenshot, readText,
+        [navigate, goBack, goForward, reload, listTabs, switchTab, closeTab, snapshot, screenshot, readText,
          click, type, pressKey, scroll, hover, selectOption, evalJS, waitFor, dialog]
     }
 
@@ -54,9 +54,15 @@ enum BrowserTools {
     static let navigate = ClosureTool(ToolSpec(
         name: "navigate",
         description: "Load a URL in the browser. Adds https:// when there is no scheme.",
-        inputSchema: .object(properties: [.init("url", .string(description: "URL or domain"))]),
+        inputSchema: .object(properties: [
+            .init("url", .string(description: "URL or domain")),
+            .init("new_tab", .boolean(description: "Open it in a new tab (default false)"), required: false),
+        ]),
         requiresPageLock: true)) { input, c in
         let b = try browser(c)
+        if input.bool("new_tab") == true, b.openTab() == nil {
+            return .error("Can't open more than \(BrowserEngine.maxTabs) tabs; close one first")
+        }
         let before = b.url?.absoluteString
         do {
             let url = try await b.navigate(to: try input.requiredString("url"))
@@ -84,6 +90,52 @@ enum BrowserTools {
         let b = try browser(c)
         await b.reload()
         return .text("Reloaded \(b.url?.absoluteString ?? "")")
+    }
+
+    // MARK: Tabs (#51)
+
+    static func tabList(_ b: BrowserEngine) -> String {
+        b.tabInfos.map { t in
+            var line = "[t\(t.id)] \(JSONValue.string(JSBridge.truncate(t.title, limit: 80)).jsonString) \(t.url)"
+            if let o = t.openerID { line += " (opened by t\(o))" }
+            if t.isActive { line += " (active)" }
+            return line
+        }.joined(separator: "\n")
+    }
+
+    static let listTabs = ClosureTool(ToolSpec(
+        name: "list_tabs",
+        description: "List open tabs. Pages can open popups (sign-in windows, links that open a new tab) as tabs.",
+        requiresPageLock: false)) { _, c in
+        let b = try browser(c)
+        return .text(pageContent(tabList(b), source: b.url?.absoluteString ?? ""))
+    }
+
+    static let switchTab = ClosureTool(ToolSpec(
+        name: "switch_tab",
+        description: "Make a tab active; every other tool then acts on it.",
+        inputSchema: .object(properties: [.init("tab", .string(description: "Tab id from list_tabs, e.g. t2"))]),
+        requiresPageLock: true)) { input, c in
+        let b = try browser(c)
+        guard let id = Self.tabNumber(try input.requiredString("tab")), b.activateTab(id: id) else {
+            return .error("No such tab. Open tabs:\n" + tabList(b))
+        }
+        return .text("Now on t\(id): \(b.url?.absoluteString ?? "")\nTitle: \(b.title)")
+    }
+
+    static let closeTab = ClosureTool(ToolSpec(
+        name: "close_tab",
+        description: "Close a tab (default: the active one). The last tab can't be closed.",
+        inputSchema: .object(properties: [.init("tab", .string(description: "Tab id, e.g. t2"), required: false)]),
+        requiresPageLock: true)) { input, c in
+        let b = try browser(c)
+        let id = input.string("tab").flatMap(Self.tabNumber) ?? b.tabID(b.webView)
+        guard b.closeTab(id: id) else { return .error("Can't close that tab. Open tabs:\n" + tabList(b)) }
+        return .text("Closed t\(id). Now on t\(b.tabID(b.webView)): \(b.url?.absoluteString ?? "")")
+    }
+
+    static func tabNumber(_ s: String) -> Int? {
+        Int(s.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: "t", with: ""))
     }
 
     // MARK: Observation
