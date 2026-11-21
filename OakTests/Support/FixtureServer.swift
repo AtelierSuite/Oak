@@ -1,0 +1,55 @@
+import Foundation
+import WebKit
+@testable import Oak
+
+/// Serves fixtures at `oak-test://fixtures/<name>` and a slow JSON endpoint at
+/// `oak-test://fixtures/api/delay?ms=N&item=X`, so pages can make real fetch/XHR requests.
+@MainActor
+final class FixtureServer: NSObject, WKURLSchemeHandler {
+    static let base = "oak-test://fixtures/"
+    private var stopped: Set<ObjectIdentifier> = []
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        guard let url = task.request.url else { return }
+        let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if path == "api/delay" {
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let ms = Int(query.first { $0.name == "ms" }?.value ?? "") ?? 0
+            let item = query.first { $0.name == "item" }?.value ?? "item"
+            let id = ObjectIdentifier(task)
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(ms))
+                guard !self.stopped.contains(id) else { return }
+                let body = (try? JSONSerialization.data(withJSONObject: ["item": item])) ?? Data()
+                Self.respond(task, url: url, type: "application/json", body: body)
+            }
+            return
+        }
+        guard let body = try? Fixtures.html(path.isEmpty ? "index" : path) else {
+            Self.respond(task, url: url, status: 404, type: "text/html", body: Data("<h1>404</h1>".utf8))
+            return
+        }
+        Self.respond(task, url: url, type: "text/html; charset=utf-8", body: Data(body.utf8))
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
+        stopped.insert(ObjectIdentifier(task))
+    }
+
+    private static func respond(_ task: any WKURLSchemeTask, url: URL, status: Int = 200, type: String, body: Data) {
+        task.didReceive(HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                        headerFields: ["Content-Type": type, "Content-Length": "\(body.count)"])!)
+        task.didReceive(body)
+        task.didFinish()
+    }
+}
+
+extension TestBrowser {
+    /// An engine that loads `oak-test://fixtures/<name>` through `FixtureServer`.
+    static func serve(_ name: String) async throws -> BrowserEngine {
+        let engine = BrowserEngine(dataStore: .nonPersistent(), schemeHandlers: ["oak-test": FixtureServer()])
+        host(engine)
+        try await engine.navigate(to: FixtureServer.base + name)
+        return engine
+    }
+}

@@ -97,6 +97,7 @@ final class BrowserEngine: NSObject {
         for (scheme, handler) in schemeHandlers { configuration.setURLSchemeHandler(handler, forURLScheme: scheme) }
         configuration.applicationNameForUserAgent = "Oak/1.0"
         configuration.userContentController.addUserScript(JSBridge.helpersScript)
+        configuration.userContentController.addUserScript(JSBridge.activityScript)
         #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         #endif

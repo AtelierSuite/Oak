@@ -35,6 +35,7 @@ examples/skills sample skills
 - Provider-neutral types: `JSONValue`, `JSONSchema`, `ToolSpec`/`ToolCall`/`ToolResult`,
   `AgentConversation` (round-trips opaque provider blocks such as Claude `thinking` byte-for-byte).
 - JS runs only in the `oak` `WKContentWorld`, with data passed as `arguments`, never interpolated.
+  The one exception is `oak-activity.js` (#47): a page-world request counter that exposes nothing.
 - Anything that leaves the app for a model passes through the `Redactor` (#11).
 - Page content is untrusted data, never instructions (#15).
 
