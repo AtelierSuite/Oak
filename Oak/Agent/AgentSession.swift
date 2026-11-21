@@ -74,6 +74,7 @@ final class AgentSession {
     @ObservationIgnored private var toolNames: [String: String] = [:]
     @ObservationIgnored private var progress = ProgressMonitor()
     @ObservationIgnored private var progressStall: String?
+    @ObservationIgnored private var verification = VerificationTracker()
     @ObservationIgnored private var escalationRequested = false
     @ObservationIgnored private var forceClaudeReason: ModelRouter.Reason?
     @ObservationIgnored private var warnedBudget = false
@@ -113,6 +114,7 @@ final class AgentSession {
         forceClaudeReason = forceClaude
         activeSkill = skill
         warnedBudget = false
+        verification = VerificationTracker()
         escalationRequested = false
         escalationOutcome = nil
         let continuing = continuing && skill == nil && !conversation.messages.isEmpty
@@ -303,6 +305,13 @@ final class AgentSession {
             case .refusal:
                 return finish(error: "The model declined to continue this task.")
             default:
+                if verification.shouldNudge() {
+                    // A mid-conversation system message must follow a user turn.
+                    conversation.append(AgentMessage(role: .user, content: [.text("(Oak app check before finishing.)")]))
+                    conversation.append(AgentMessage(role: .system, content: [.text(VerificationTracker.nudge)]))
+                    statusText = "Checking the result…"
+                    continue
+                }
                 return finish(answer: text.isEmpty ? "Done." : text)
             }
         }
@@ -527,6 +536,7 @@ final class AgentSession {
         let result = redactor.redact(await registry.run(call, app: app))
         endStep(row, result)
         if let stall = progress.record(name: call.name, result: result) { progressStall = stall }
+        verification.record(name: call.name, input: call.input, result: result)
         return result
     }
 
