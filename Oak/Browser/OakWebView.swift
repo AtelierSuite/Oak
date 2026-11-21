@@ -8,6 +8,14 @@ final class OakWebView: WKWebView {
         didSet { userInputLockChanged() }
     }
 
+    /// When the user last touched, clicked or typed in this web view; popups the page opens
+    /// within a second of it are allowed (#51).
+    private var lastUserInput: ContinuousClock.Instant?
+
+    var hadRecentUserInput: Bool {
+        lastUserInput.map { ContinuousClock.now - $0 < .seconds(1) } ?? false
+    }
+
     #if os(macOS)
     override func hitTest(_ point: NSPoint) -> NSView? {
         isUserInputLocked ? nil : super.hitTest(point)
@@ -18,6 +26,7 @@ final class OakWebView: WKWebView {
 
     override func keyDown(with event: NSEvent) {
         if dropsUserInput { return }
+        if !isSynthesizing { lastUserInput = .now }
         super.keyDown(with: event)
     }
 
@@ -28,6 +37,7 @@ final class OakWebView: WKWebView {
 
     override func mouseDown(with event: NSEvent) {
         if dropsUserInput { return }
+        if !isSynthesizing { lastUserInput = .now }
         super.mouseDown(with: event)
     }
 
@@ -63,6 +73,11 @@ final class OakWebView: WKWebView {
         }
     }
     #else
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if event?.type == .touches { lastUserInput = .now }
+        return super.hitTest(point, with: event)
+    }
+
     private func userInputLockChanged() {
         isUserInteractionEnabled = !isUserInputLocked
         allowsLinkPreview = !isUserInputLocked

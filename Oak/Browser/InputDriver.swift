@@ -100,6 +100,8 @@ nonisolated struct ActionReport: Sendable, Equatable {
     var fieldNote: String?
     /// Advice for the agent, shown last.
     var hint: String?
+    /// A popup opened or the tab closed during the action (#51).
+    var tabChange: String?
 
     /// No URL or DOM change and no dialog: feeds the router's no-progress signal (#9).
     var hadNoEffect: Bool { !urlChanged && !domChanged && dialog == nil }
@@ -107,6 +109,7 @@ nonisolated struct ActionReport: Sendable, Equatable {
     var text: String {
         var lines = [detail]
         if urlChanged, let newURL { lines.append("URL changed to \(newURL)") }
+        if let tabChange { lines.append(tabChange) }
         if let navigationError { lines.append("Navigation: \(navigationError)") }
         if let dialog { lines.append("Dialog opened: \(dialog). Answer it with the dialog tool.") }
         if !urlChanged && dialog == nil { lines.append(domChanged ? "Page content changed." : "No visible change.") }
@@ -280,6 +283,8 @@ class JSInputDriver: InputDriver {
         let before = try? await engine.bridge.callHelper("pageState", [], timeout: 3)
         _ = try? await engine.bridge.callHelper("markChanges", [], timeout: 3)
         let counter = engine.events.counter
+        let tabBefore = engine.webView
+        let tabCount = engine.tabs.count
         let stream = engine.events.stream()
         var result: JSONValue = .null
         do {
@@ -294,6 +299,12 @@ class JSInputDriver: InputDriver {
         var report = ActionReport(detail: detail, urlChanged: false, newURL: nil, domChanged: false,
                                   dialog: engine.pendingDialog?.summary, focused: nil, navigationError: navError,
                                   stillBusy: busy)
+        if engine.webView !== tabBefore {
+            let id = engine.tabID(engine.webView)
+            report.tabChange = engine.tabs.count > tabCount
+                ? "A popup opened as tab t\(id) and is now active (switch_tab to go back)."
+                : "The tab closed itself; now on t\(id)."
+        }
         if !refs.isEmpty {
             report.detail += " (\(refs.joined(separator: ", ")) re-found after the page re-rendered \(refs.count == 1 ? "it" : "them"))"
         }

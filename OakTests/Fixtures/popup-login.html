@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Sign in</title></head>
+<body>
+<h1>Sign in to Shop</h1>
+<button id="approve">Approve</button>
+<script>
+document.getElementById("approve").onclick = () => {
+  if (window.opener) { window.opener.postMessage({ user: "Ada" }, "*"); }
+  window.close();
+};
+</script>
+</body>
+</html>
