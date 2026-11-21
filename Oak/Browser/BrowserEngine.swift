@@ -90,6 +90,15 @@ final class BrowserEngine: NSObject {
     /// Whether user input is locked (the agent has control), for every tab (#6).
     private(set) var isUserInputLocked = false
     @ObservationIgnored let bridge: JSBridge
+    /// Cross-origin frames that registered themselves, per tab (#52).
+    @ObservationIgnored private var frames: [ObjectIdentifier: [RegisteredFrame]] = [:]
+    @ObservationIgnored private var nextFrameID = 1
+
+    struct RegisteredFrame {
+        let id: Int
+        let key: String
+        let info: WKFrameInfo
+    }
     @ObservationIgnored let events = NavigationEventHub()
     @ObservationIgnored private(set) lazy var observer = PageObserver(engine: self)
     /// Clicks and keys. macOS uses native `NSEvent`s (trusted); iOS uses JS events (#5).
@@ -120,9 +129,13 @@ final class BrowserEngine: NSObject {
         // every popup the agent's synthetic clicks trigger.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         self.configuration = configuration
+        let frameHandler = FrameMessageHandler()
+        configuration.userContentController.add(frameHandler, contentWorld: JSBridge.world, name: "oakFrame")
         let webView = Self.makeWebView(configuration)
         self.bridge = JSBridge(webView: webView)
         super.init()
+        frameHandler.engine = self
+        bridge.frameLookup = { [weak self] id in self?.frameInfo(id) }
         addTab(webView, opener: nil)
         syncState()
     }
@@ -139,6 +152,31 @@ final class BrowserEngine: NSObject {
     isolated deinit {
         // WebKit raises if a dialog completion handler is released without being called.
         dialogCompletion?(false, nil)
+    }
+
+    // MARK: Frames (#52)
+
+    fileprivate func registerFrame(_ info: WKFrameInfo, key: String, in webView: WKWebView?) {
+        guard !info.isMainFrame, let tab = webView as? OakWebView else { return }
+        let k = ObjectIdentifier(tab)
+        var list = frames[k] ?? []
+        guard !list.contains(where: { $0.key == key }) else { return }
+        list.append(RegisteredFrame(id: nextFrameID, key: key, info: info))
+        nextFrameID += 1
+        frames[k] = list
+    }
+
+    /// The active tab's registered cross-origin frames, oldest first.
+    var isolatedFrames: [RegisteredFrame] { frames[ObjectIdentifier(webView)] ?? [] }
+
+    func frameInfo(_ id: Int) -> WKFrameInfo? {
+        isolatedFrames.first { $0.id == id }?.info
+    }
+
+    /// Forgets a frame whose document went away.
+    func dropFrame(_ id: Int) {
+        let k = ObjectIdentifier(webView)
+        frames[k]?.removeAll { $0.id == id }
     }
 
     // MARK: Tabs (#51)
@@ -221,6 +259,7 @@ final class BrowserEngine: NSObject {
         tab.navigationDelegate = nil
         tab.uiDelegate = nil
         tabObservations[key] = nil
+        frames[key] = nil
         tabIDs[key] = nil
         openers[key] = nil
         tabs.remove(at: i)
@@ -449,6 +488,18 @@ final class BrowserEngine: NSObject {
     }
 }
 
+/// Receives `oakFrame` registrations from cross-origin frames (oak world only, #52).
+private final class FrameMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var engine: BrowserEngine?
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let key = body["key"] as? String else { return }
+        MainActor.assumeIsolated {
+            engine?.registerFrame(message.frameInfo, key: key, in: message.webView)
+        }
+    }
+}
+
 /// Lets an `AsyncStream` iterator be used from a child task and handed back.
 private final class IteratorBox: @unchecked Sendable {
     var iterator: AsyncStream<NavigationEvent>.Iterator
@@ -486,6 +537,8 @@ extension BrowserEngine: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         recordVisit(webView.url)
+        // A new main document: its frames will register again.
+        frames[ObjectIdentifier(webView)] = nil
         guard webView === self.webView else { return }
         events.publish(.committed(webView.url))
     }

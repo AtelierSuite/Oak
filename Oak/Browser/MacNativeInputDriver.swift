@@ -21,6 +21,8 @@ final class MacNativeInputDriver: JSInputDriver {
     private var webView: OakWebView { engine.webView }
 
     override func click(_ target: Target, button: MouseButton = .left, clickCount: Int = 1) async throws -> ActionReport {
+        // Points inside a cross-origin frame (#52) are frame-local; use the JS path there.
+        if target.frameID != nil { return try await super.click(target, button: button, clickCount: clickCount) }
         let p = try await prepare(target)
         let point = try windowPoint(css: p)
         return try await perform("Clicked \(target.summary)") {
@@ -41,6 +43,7 @@ final class MacNativeInputDriver: JSInputDriver {
     }
 
     override func type(_ text: String, into target: Target?, clearFirst: Bool) async throws -> ActionReport {
+        if target?.frameID != nil { return try await super.type(text, into: target, clearFirst: clearFirst) }
         // Focus (and optionally clear) through the shared path, then type natively.
         if let target {
             _ = try await click(target)

@@ -73,25 +73,58 @@ final class PageObserver {
         var options: [String: JSONValue] = ["mode": .string(mode.rawValue)]
         if let maxChars { options["maxChars"] = .number(Double(maxChars)) }
         let result = try await engine.bridge.callHelper("snapshot", [.object(options)])
-        let elements: [PageSnapshot.Element] = (result["elements"]?.arrayValue ?? []).compactMap { e in
+        var text = result["text"]?.stringValue ?? ""
+        var elements = Self.elements(result, prefix: "")
+        // Cross-origin frames the page can't reach into (#52), each with frame-prefixed refs.
+        var seen: Set<String> = []
+        var frameOptions = options
+        frameOptions["bare"] = true
+        frameOptions["maxChars"] = .number(Double(maxChars ?? (mode == .compact ? 3000 : 12000)))
+        for frame in engine.isolatedFrames {
+            guard let r = try? await engine.bridge.callHelper("snapshot", [.object(frameOptions)], frame: frame.id, timeout: 5),
+                  let key = r["frameKey"]?.stringValue, key == frame.key, seen.insert(key).inserted else {
+                engine.dropFrame(frame.id)
+                continue
+            }
+            let prefix = "f\(frame.id):"
+            let body = (r["text"]?.stringValue ?? "").replacingOccurrences(of: "[e", with: "[" + prefix + "e")
+            text += "\nFrame f\(frame.id) (cross-origin iframe, \(r["url"]?.stringValue ?? "")); its refs start with \(prefix):\n" + body
+            elements += Self.elements(r, prefix: prefix)
+        }
+        return PageSnapshot(text: text, elements: elements,
+                            url: result["url"]?.stringValue ?? "", title: result["title"]?.stringValue ?? "")
+    }
+
+    private static func elements(_ result: JSONValue, prefix: String) -> [PageSnapshot.Element] {
+        (result["elements"]?.arrayValue ?? []).compactMap { e in
             guard let ref = e["ref"]?.stringValue, let role = e["role"]?.stringValue else { return nil }
             let r = e["rect"]
             return PageSnapshot.Element(
-                ref: ref, role: role, name: e["name"]?.stringValue ?? "",
+                ref: prefix + ref, role: role, name: e["name"]?.stringValue ?? "",
                 value: e["value"]?.stringValue,
                 rect: CGRect(x: r?["x"]?.doubleValue ?? 0, y: r?["y"]?.doubleValue ?? 0,
                              width: r?["width"]?.doubleValue ?? 0, height: r?["height"]?.doubleValue ?? 0),
                 inViewport: e["inViewport"]?.boolValue ?? false)
         }
-        return PageSnapshot(text: result["text"]?.stringValue ?? "", elements: elements,
-                            url: result["url"]?.stringValue ?? "", title: result["title"]?.stringValue ?? "")
     }
 
     // MARK: Text
 
     func readText(ref: String? = nil, maxChars: Int = 4000) async throws -> (text: String, truncated: Bool) {
         let result = try await engine.bridge.callHelper("readText", [ref.map(JSONValue.string) ?? .null, .number(Double(maxChars))])
-        return (result["text"]?.stringValue ?? "", result["truncated"]?.boolValue ?? false)
+        var text = result["text"]?.stringValue ?? ""
+        var truncated = result["truncated"]?.boolValue ?? false
+        // The whole page includes the text of cross-origin frames (#52).
+        if ref == nil {
+            for frame in engine.isolatedFrames where text.count < maxChars {
+                guard let r = try? await engine.bridge.callHelper("readText", [.null, .number(Double(maxChars - text.count))],
+                                                                  frame: frame.id, timeout: 5),
+                      let t = r["text"]?.stringValue, !t.isEmpty else { continue }
+                text += "\n[Frame f\(frame.id)]\n" + t
+                if r["truncated"]?.boolValue == true { truncated = true }
+            }
+        }
+        return (text, truncated)
     }
 
     // MARK: Hit testing
