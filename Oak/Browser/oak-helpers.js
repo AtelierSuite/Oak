@@ -860,6 +860,22 @@
     return { ok: true, method, target: describe(el) };
   }
 
+  // The current value of a field (or the focused one), for checking what typing left (#50).
+  function fieldValue(ref) {
+    const base = ref ? resolve(ref) : deepActiveElement();
+    reresolved = [];
+    if (!base) { return { ok: false }; }
+    if (base.tagName === "SELECT") {
+      const o = base.selectedOptions && base.selectedOptions[0];
+      return { ok: true, kind: "select", label: o ? (o.label || o.text) : "", value: base.value };
+    }
+    const el = editableOf(base);
+    if (!el) { return { ok: false }; }
+    const v = valueText(el) || "";
+    if (isSecretField(el) || el.hasAttribute("data-oak-secret")) { return { ok: true, kind: "text", secret: true, length: v.length }; }
+    return { ok: true, kind: "text", value: v.length > 500 ? v.slice(-500) : v };
+  }
+
   const KEY_CODES = {
     Enter: "Enter", Tab: "Tab", Escape: "Escape", Backspace: "Backspace", Delete: "Delete", Space: "Space",
     ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight",
@@ -1049,7 +1065,7 @@
       version: 1,
       refFor, resolve, rectOf, inViewport, accessibleName, implicitRole, isSecretField,
       deepActiveElement, deepQuery, snapshot, readText, checkAny, elementAtPoint, clip,
-      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, takeReresolved, describe,
+      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, takeReresolved, fieldValue, describe,
       secretTargetInfo, fillSecret, secretGuard,
     }),
     writable: false, configurable: false, enumerable: false,

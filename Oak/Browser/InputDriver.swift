@@ -96,6 +96,10 @@ nonisolated struct ActionReport: Sendable, Equatable {
     /// Elements that appeared (+), changed (~) or disappeared (-), and text added (#49).
     /// Page-derived, so tools wrap it as page content.
     var changes: [String] = []
+    /// What a field holds after type/select_option when that's worth telling (#50). Page-derived.
+    var fieldNote: String?
+    /// Advice for the agent, shown last.
+    var hint: String?
 
     /// No URL or DOM change and no dialog: feeds the router's no-progress signal (#9).
     var hadNoEffect: Bool { !urlChanged && !domChanged && dialog == nil }
@@ -108,6 +112,7 @@ nonisolated struct ActionReport: Sendable, Equatable {
         if !urlChanged && dialog == nil { lines.append(domChanged ? "Page content changed." : "No visible change.") }
         if let focused { lines.append("Focused: \(focused)") }
         if let stillBusy { lines.append("The page was still busy after the wait (\(stillBusy)); it may change further.") }
+        if let hint { lines.append(hint) }
         return lines.joined(separator: "\n")
     }
 }
@@ -153,10 +158,15 @@ class JSInputDriver: InputDriver {
     // MARK: InputDriver
 
     func click(_ target: Target, button: MouseButton = .left, clickCount: Int = 1) async throws -> ActionReport {
-        try await perform("Clicked \(target.summary)") {
+        var report = try await perform("Clicked \(target.summary)") {
             try await self.helper("click", [target.jsValue, .string(button.rawValue), .number(Double(clickCount))])
         }
+        if report.hadNoEffect { report.hint = Self.untrustedClickHint }
+        return report
     }
+
+    static let untrustedClickHint = "This click was simulated with JavaScript, which some pages ignore. If trying again "
+        + "(or pressing Enter on it) doesn't work, use request_user_action to have the user tap it."
 
     func type(_ text: String, into target: Target?, clearFirst: Bool) async throws -> ActionReport {
         var ref: JSONValue = .null
@@ -168,9 +178,38 @@ class JSInputDriver: InputDriver {
             }
             ref = .string(r)
         }
-        return try await perform("Typed \(text.count) characters") {
+        let report = try await perform("Typed \(text.count) characters") {
             try await self.helper("type", [ref, .string(text), .bool(clearFirst)])
         }
+        return await checkTyped(text, ref: target.flatMap { if case .ref(let r) = $0 { r } else { nil } },
+                                clearFirst: clearFirst, report: report)
+    }
+
+    /// Reads the field back after typing and notes when it doesn't hold what was typed (#50).
+    func checkTyped(_ text: String, ref: String?, clearFirst: Bool, report: ActionReport) async -> ActionReport {
+        guard !report.urlChanged, report.dialog == nil, !text.contains("\n"), text.count <= 500,
+              let v = try? await engine.bridge.callHelper("fieldValue", [ref.map(JSONValue.string) ?? .null], timeout: 3),
+              v["ok"]?.boolValue == true else { return report }
+        var report = report
+        if v["secret"]?.boolValue == true {
+            if let n = v["length"]?.intValue, clearFirst, n != text.count {
+                report.fieldNote = "The field holds \(n) characters, not the \(text.count) typed."
+            }
+        } else if let actual = v["value"]?.stringValue {
+            report.fieldNote = Self.typedValueNote(typed: text, actual: actual, clearFirst: clearFirst)
+        }
+        return report
+    }
+
+    nonisolated static func typedValueNote(typed: String, actual: String, clearFirst: Bool) -> String? {
+        func held(_ a: String, _ t: String) -> Bool { clearFirst ? a == t : a.hasSuffix(t) }
+        if held(actual, typed) { return nil }
+        func alnum(_ s: String) -> String { String(s.filter { $0.isLetter || $0.isNumber }) }
+        let shown = JSONValue.string(JSBridge.truncate(actual, limit: 200)).jsonString
+        if !alnum(typed).isEmpty, held(alnum(actual), alnum(typed)) {
+            return "The page reformatted the field to \(shown)."
+        }
+        return "The field now contains \(shown), not what was typed; the page changed or rejected some of it."
     }
 
     func press(_ keys: KeyCombo) async throws -> ActionReport {
@@ -204,9 +243,17 @@ class JSInputDriver: InputDriver {
         guard case .ref(let ref) = target else {
             throw InputError.failed("select_option needs the ref of a <select> element")
         }
-        return try await perform("Selected \(JSONValue.string(option).jsonString) in \(ref)") {
+        var report = try await perform("Selected \(JSONValue.string(option).jsonString) in \(ref)") {
             try await self.helper("selectOption", [.string(ref), .string(option)])
         }
+        if let v = try? await engine.bridge.callHelper("fieldValue", [.string(ref)], timeout: 3),
+           v["kind"]?.stringValue == "select", let label = v["label"]?.stringValue {
+            let want = option.trimmingCharacters(in: .whitespaces).lowercased()
+            let held = v["value"]?.stringValue == option || label.lowercased().contains(want)
+            report.fieldNote = held ? "Now selected: \(JSONValue.string(label).jsonString)."
+                : "The page changed the selection to \(JSONValue.string(label).jsonString)."
+        }
+        return report
     }
 
     // MARK: Shared plumbing

@@ -39,8 +39,10 @@ enum BrowserTools {
 
     private static func report(_ r: ActionReport, _ b: BrowserEngine) -> ToolResult {
         var text = r.text
+        let source = b.url?.absoluteString ?? ""
+        if let note = r.fieldNote { text += "\n" + pageContent(note, source: source) }
         if !r.changes.isEmpty {
-            text += "\nChanges:\n" + pageContent(r.changes.joined(separator: "\n"), source: b.url?.absoluteString ?? "")
+            text += "\nChanges:\n" + pageContent(r.changes.joined(separator: "\n"), source: source)
         }
         var result = ToolResult.text(text)
         result.noEffect = r.hadNoEffect
