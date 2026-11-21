@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Delayed</title></head>
+<body>
+<button id="fetch">Load with fetch</button>
+<button id="xhr">Load with XHR</button>
+<button id="busy">Load with spinner</button>
+<button id="hang">Start a long request</button>
+<button id="noop">Do nothing</button>
+<ul id="results"></ul>
+<script>
+const results = document.getElementById("results");
+const add = (text) => { const li = document.createElement("li"); li.textContent = text; results.append(li); };
+document.getElementById("fetch").onclick = async () => {
+  const r = await fetch("/api/delay?ms=1500&item=Fetched");
+  add((await r.json()).item);
+};
+document.getElementById("xhr").onclick = () => {
+  const x = new XMLHttpRequest();
+  x.open("GET", "/api/delay?ms=1000&item=XHR");
+  x.onload = () => add(JSON.parse(x.responseText).item);
+  x.send();
+};
+document.getElementById("busy").onclick = () => {
+  results.setAttribute("aria-busy", "true");
+  setTimeout(() => { results.removeAttribute("aria-busy"); add("Busy done"); }, 1200);
+};
+document.getElementById("hang").onclick = () => { fetch("/api/delay?ms=20000&item=Late"); };
+document.getElementById("noop").onclick = () => {};
+if (location.search.includes("poll")) { fetch("/api/delay?ms=20000&item=Poll"); }
+</script>
+</body>
+</html>

@@ -49,6 +49,15 @@ final class JSBridge {
                             forMainFrameOnly: false, in: world)
     }()
 
+    /// Counts the page's fetch/XHR requests for `quiet` (#47). The only script in the page world;
+    /// it exposes nothing and only dispatches `oak:netstart`/`oak:netend` events.
+    static let activityScript: WKUserScript = {
+        let source = Bundle.main.url(forResource: "oak-activity", withExtension: "js")
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        assert(!source.isEmpty, "oak-activity.js missing from bundle")
+        return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page)
+    }()
+
     /// Evaluates `script` as the body of an async function in the oak world of the main frame.
     /// `args` become local variables of that function.
     func evaluate(_ script: String, args: [String: JSONValue] = [:],

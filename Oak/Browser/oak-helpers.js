@@ -36,6 +36,53 @@
     return el;
   }
 
+  // MARK: Activity (#47) --------------------------------------------------------
+  // oak-activity.js (page world) reports fetch/XHR starts and ends as DOM events. Starts are a
+  // stack of timestamps: long-lived requests (polling) sit at the bottom and stay older than
+  // any action, so they don't hold up `quiet`.
+
+  const pendingRequests = [];
+  let lastActivity = 0;
+  const touch = () => { lastActivity = performance.now(); };
+  document.addEventListener("oak:netstart", () => { pendingRequests.push(performance.now()); touch(); }, true);
+  document.addEventListener("oak:netend", () => { pendingRequests.pop(); touch(); }, true);
+  new MutationObserver((records) => {
+    // Inline style churn (animations, carousels) isn't content changing.
+    if (records.some(r => r.type !== "attributes" || r.attributeName !== "style")) { touch(); }
+  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+
+  function busyIndicator() {
+    for (const el of document.querySelectorAll("[aria-busy=true]")) {
+      if (el.getClientRects().length) { return true; }
+    }
+    return false;
+  }
+
+  // Resolves once no request started since `since` is in flight, nothing visible is aria-busy
+  // and the DOM hasn't changed for `idleMs`, or after `maxMs`. `since` is a performance.now()
+  // from `pageState`; `origin` tells whether it came from this document.
+  function quiet(since, origin, idleMs, maxMs) {
+    const t0 = performance.now();
+    const from = origin === performance.timeOrigin && since != null ? Math.min(Number(since), t0) : 0;
+    const idle = idleMs || 300, max = maxMs || 3000;
+    return new Promise((done) => {
+      const tick = () => {
+        const now = performance.now();
+        const requests = pendingRequests.filter(t => t >= from).length;
+        const busy = busyIndicator();
+        const idleFor = now - Math.max(lastActivity, from);
+        if (!requests && !busy && idleFor >= idle) {
+          done({ quiet: true, waited: Math.round(now - t0) });
+        } else if (now - t0 >= max) {
+          done({ quiet: false, waited: Math.round(now - t0), requests, busy, changing: idleFor < idle });
+        } else {
+          setTimeout(tick, 50);
+        }
+      };
+      tick();
+    });
+  }
+
   // MARK: Geometry -------------------------------------------------------------
 
   // The offset of a (same-origin) frame's viewport within the top-level viewport.
@@ -731,6 +778,8 @@
     const a = deepActiveElement();
     return {
       url: location.href,
+      t: performance.now(),
+      origin: performance.timeOrigin,
       sig: (body ? body.innerText.length : 0) + ":" + document.getElementsByTagName("*").length + ":" +
         (body ? hashString(body.innerText.slice(0, 20000)) : 0) + ":" + hashString(formValues()),
       focused: a && a !== document.body ? describe(a) : null,
@@ -822,7 +871,7 @@
       version: 1,
       refFor, resolve, rectOf, inViewport, accessibleName, implicitRole, isSecretField,
       deepActiveElement, deepQuery, snapshot, readText, checkAny, elementAtPoint, clip,
-      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, describe,
+      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, describe,
       secretTargetInfo, fillSecret, secretGuard,
     }),
     writable: false, configurable: false, enumerable: false,

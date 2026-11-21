@@ -91,6 +91,8 @@ nonisolated struct ActionReport: Sendable, Equatable {
     var dialog: String?
     var focused: String?
     var navigationError: String?
+    /// Set when the page was still loading or changing when the settle wait gave up (#47).
+    var stillBusy: String?
 
     /// No URL or DOM change and no dialog: feeds the router's no-progress signal (#9).
     var hadNoEffect: Bool { !urlChanged && !domChanged && dialog == nil }
@@ -102,6 +104,7 @@ nonisolated struct ActionReport: Sendable, Equatable {
         if let dialog { lines.append("Dialog opened: \(dialog). Answer it with the dialog tool.") }
         if !urlChanged && dialog == nil { lines.append(domChanged ? "Page content changed." : "No visible change.") }
         if let focused { lines.append("Focused: \(focused)") }
+        if let stillBusy { lines.append("The page was still busy after the wait (\(stillBusy)); it may change further.") }
         return lines.joined(separator: "\n")
     }
 }
@@ -234,9 +237,11 @@ class JSInputDriver: InputDriver {
             // The action opened a modal dialog; that is its effect.
         }
         let navError = await settle(stream: stream, counterBefore: counter)
+        let busy = engine.pendingDialog == nil ? await waitForQuiet(since: before) : nil
 
         var report = ActionReport(detail: detail, urlChanged: false, newURL: nil, domChanged: false,
-                                  dialog: engine.pendingDialog?.summary, focused: nil, navigationError: navError)
+                                  dialog: engine.pendingDialog?.summary, focused: nil, navigationError: navError,
+                                  stillBusy: busy)
         if let note = result["note"]?.stringValue { report.detail += ". " + note }
         if let effect = result["effect"]?.stringValue { report.detail += " (\(effect))" }
         if let method = result["method"]?.stringValue, method != "insertText" { report.detail += " via \(method)" }
@@ -254,6 +259,23 @@ class JSInputDriver: InputDriver {
             report.newURL = engine.url?.absoluteString
         }
         return report
+    }
+
+    static let quietIdleMs = 300.0
+    static let quietMaxMs = 3000.0
+
+    /// Waits until requests started by the action finish and the DOM stops changing (#47).
+    /// Returns what was still going on if the wait hit its cap.
+    private func waitForQuiet(since before: JSONValue?) async -> String? {
+        let args: [JSONValue] = [before?["t"] ?? .null, before?["origin"] ?? .null,
+                                 .number(Self.quietIdleMs), .number(Self.quietMaxMs)]
+        guard let r = try? await engine.bridge.callHelper("quiet", args, timeout: Self.quietMaxMs / 1000 + 2),
+              r["quiet"]?.boolValue == false else { return nil }
+        var parts: [String] = []
+        if let n = r["requests"]?.intValue, n > 0 { parts.append(n == 1 ? "1 network request pending" : "\(n) network requests pending") }
+        if r["busy"]?.boolValue == true { parts.append("a loading indicator is showing") }
+        if r["changing"]?.boolValue == true { parts.append("content still changing") }
+        return parts.isEmpty ? "still loading" : parts.joined(separator: ", ")
     }
 
     /// Waits for a "settle": no navigation started within 300 ms, or the navigation finished.
