@@ -49,7 +49,12 @@ extension TestBrowser {
     static func serve(_ name: String) async throws -> BrowserEngine {
         let engine = BrowserEngine(dataStore: .nonPersistent(), schemeHandlers: ["oak-test": FixtureServer()])
         host(engine)
-        try await engine.navigate(to: FixtureServer.base + name)
+        do {
+            try await engine.navigate(to: FixtureServer.base + name)
+        } catch BrowserError.navigationTimeout {
+            // WebKit's network process sometimes stalls on a cold start; one retry.
+            try await engine.navigate(to: FixtureServer.base + name)
+        }
         return engine
     }
 }

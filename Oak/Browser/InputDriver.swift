@@ -93,6 +93,9 @@ nonisolated struct ActionReport: Sendable, Equatable {
     var navigationError: String?
     /// Set when the page was still loading or changing when the settle wait gave up (#47).
     var stillBusy: String?
+    /// Elements that appeared (+), changed (~) or disappeared (-), and text added (#49).
+    /// Page-derived, so tools wrap it as page content.
+    var changes: [String] = []
 
     /// No URL or DOM change and no dialog: feeds the router's no-progress signal (#9).
     var hadNoEffect: Bool { !urlChanged && !domChanged && dialog == nil }
@@ -228,6 +231,7 @@ class JSInputDriver: InputDriver {
     /// Runs an action, waits for the page to settle and reports what changed.
     func perform(_ detail: String, _ action: @escaping () async throws -> JSONValue) async throws -> ActionReport {
         let before = try? await engine.bridge.callHelper("pageState", [], timeout: 3)
+        _ = try? await engine.bridge.callHelper("markChanges", [], timeout: 3)
         let counter = engine.events.counter
         let stream = engine.events.stream()
         var result: JSONValue = .null
@@ -254,6 +258,10 @@ class JSInputDriver: InputDriver {
             if let f = after["focused"], f != .null {
                 report.focused = Self.describe(element: f)
             }
+            if report.domChanged, before?["origin"] == after["origin"],
+               let lines = try? await engine.bridge.callHelper("changes", [.number(Double(Self.maxChangeLines))], timeout: 3) {
+                report.changes = lines.arrayValue?.compactMap(\.stringValue) ?? []
+            }
         } else if report.dialog == nil {
             report.urlChanged = engine.url?.absoluteString != before?["url"]?.stringValue
             report.newURL = engine.url?.absoluteString
@@ -261,6 +269,7 @@ class JSInputDriver: InputDriver {
         return report
     }
 
+    static let maxChangeLines = 20
     static let quietIdleMs = 300.0
     static let quietMaxMs = 3000.0
 
