@@ -13,6 +13,11 @@ nonisolated enum Target: Sendable, Hashable {
         }
     }
 
+    /// The cross-origin frame a `f2:e5` ref is in (#52).
+    var frameID: Int? {
+        if case .ref(let r) = self { JSBridge.splitFrameRef(r)?.frame } else { nil }
+    }
+
     var summary: String {
         switch self {
         case .ref(let r): r
@@ -161,7 +166,7 @@ class JSInputDriver: InputDriver {
     // MARK: InputDriver
 
     func click(_ target: Target, button: MouseButton = .left, clickCount: Int = 1) async throws -> ActionReport {
-        var report = try await perform("Clicked \(target.summary)") {
+        var report = try await perform("Clicked \(target.summary)", frame: target.frameID) {
             try await self.helper("click", [target.jsValue, .string(button.rawValue), .number(Double(clickCount))])
         }
         if report.hadNoEffect { report.hint = Self.untrustedClickHint }
@@ -181,7 +186,7 @@ class JSInputDriver: InputDriver {
             }
             ref = .string(r)
         }
-        let report = try await perform("Typed \(text.count) characters") {
+        let report = try await perform("Typed \(text.count) characters", frame: target?.frameID) {
             try await self.helper("type", [ref, .string(text), .bool(clearFirst)])
         }
         return await checkTyped(text, ref: target.flatMap { if case .ref(let r) = $0 { r } else { nil } },
@@ -229,7 +234,7 @@ class JSInputDriver: InputDriver {
             let p = try await prepare(target!)
             ref = p["target"]?["ref"] ?? .null
         }
-        return try await perform("Scrolled by (\(Int(dx)), \(Int(dy)))") {
+        return try await perform("Scrolled by (\(Int(dx)), \(Int(dy)))", frame: target?.frameID) {
             let r = try await self.helper("scroll", [ref, .number(dx), .number(dy)])
             if r["moved"]?.boolValue == false { return ["ok": true, "note": "Already at the scroll limit."] }
             return r
@@ -237,7 +242,7 @@ class JSInputDriver: InputDriver {
     }
 
     func hover(_ target: Target) async throws -> ActionReport {
-        try await perform("Hovered \(target.summary)") {
+        try await perform("Hovered \(target.summary)", frame: target.frameID) {
             try await self.helper("hover", [target.jsValue])
         }
     }
@@ -246,7 +251,7 @@ class JSInputDriver: InputDriver {
         guard case .ref(let ref) = target else {
             throw InputError.failed("select_option needs the ref of a <select> element")
         }
-        var report = try await perform("Selected \(JSONValue.string(option).jsonString) in \(ref)") {
+        var report = try await perform("Selected \(JSONValue.string(option).jsonString) in \(ref)", frame: target.frameID) {
             try await self.helper("selectOption", [.string(ref), .string(option)])
         }
         if let v = try? await engine.bridge.callHelper("fieldValue", [.string(ref)], timeout: 3),
@@ -279,9 +284,12 @@ class JSInputDriver: InputDriver {
     }
 
     /// Runs an action, waits for the page to settle and reports what changed.
-    func perform(_ detail: String, _ action: @escaping () async throws -> JSONValue) async throws -> ActionReport {
+    func perform(_ detail: String, frame: Int? = nil, _ action: @escaping () async throws -> JSONValue) async throws -> ActionReport {
         let before = try? await engine.bridge.callHelper("pageState", [], timeout: 3)
         _ = try? await engine.bridge.callHelper("markChanges", [], timeout: 3)
+        // Actions inside a cross-origin frame (#52) also compare that frame's state.
+        let frameBefore = frame == nil ? nil : try? await engine.bridge.callHelper("pageState", [], frame: frame, timeout: 3)
+        if frame != nil { _ = try? await engine.bridge.callHelper("markChanges", [], frame: frame, timeout: 3) }
         let counter = engine.events.counter
         let tabBefore = engine.webView
         let tabCount = engine.tabs.count
@@ -323,6 +331,15 @@ class JSInputDriver: InputDriver {
             if report.domChanged, before?["origin"] == after["origin"],
                let lines = try? await engine.bridge.callHelper("changes", [.number(Double(Self.maxChangeLines))], timeout: 3) {
                 report.changes = lines.arrayValue?.compactMap(\.stringValue) ?? []
+            }
+            if let frame, let fb = frameBefore,
+               let fa = try? await engine.bridge.callHelper("pageState", [], frame: frame, timeout: 3), fb["sig"] != fa["sig"] {
+                report.domChanged = true
+                if fb["origin"] == fa["origin"],
+                   let lines = try? await engine.bridge.callHelper("changes", [.number(Double(Self.maxChangeLines))], frame: frame, timeout: 3) {
+                    report.changes += (lines.arrayValue?.compactMap(\.stringValue) ?? [])
+                        .map { $0.replacingOccurrences(of: "[e", with: "[f\(frame):e") }
+                }
             }
         } else if report.dialog == nil {
             report.urlChanged = engine.url?.absoluteString != before?["url"]?.stringValue

@@ -459,14 +459,14 @@
     };
     const { elements, truncatedWalk } = collect(opts);
     const se = document.scrollingElement || document.documentElement;
-    const header = [
+    const header = options.bare ? [] : [
       "Page: " + JSON.stringify(clip(document.title, 120)) + " " + location.href,
       "Viewport " + window.innerWidth + "x" + window.innerHeight +
         ", scroll " + Math.round(se.scrollLeft) + "," + Math.round(se.scrollTop) +
         " of " + se.scrollWidth + "x" + se.scrollHeight,
     ];
     if (options.dialog) { header.push("Pending dialog: " + options.dialog); }
-    if (compact) { header.push("(compact: viewport only)"); }
+    if (compact && !options.bare) { header.push("(compact: viewport only)"); }
     const lines = [];
     let used = header.join("\n").length;
     let omitted = 0;
@@ -481,6 +481,7 @@
     if (truncatedWalk) { lines.push("… page too large; walk stopped early"); }
     if (!elements.length) { lines.push("(no interactive elements found)"); }
     return {
+      frameKey,
       text: header.concat(lines).join("\n"),
       elements: elements,
       url: location.href,
@@ -1060,12 +1061,32 @@
     return out;
   }
 
+  // MARK: Frames (#52) ----------------------------------------------------------
+  // A frame its parent can't reach into (cross-origin) registers with the app, which then runs
+  // helpers in it directly. Only the oak world can see the `oakFrame` handler. `frameKey` tells
+  // the same frame's registrations apart from a new document's.
+
+  const frameKey = Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+  function frameIsReachable() {
+    if (window === window.top) { return true; }
+    try { void window.parent.document.documentElement; return true; } catch (e) { return false; }
+  }
+
+  function frameState() {
+    return { key: frameKey, url: location.href, origin: location.origin, title: document.title };
+  }
+
+  if (!frameIsReachable()) {
+    try { window.webkit.messageHandlers.oakFrame.postMessage({ key: frameKey, url: location.href }); } catch (e) {}
+  }
+
   Object.defineProperty(window, "__oak", {
     value: Object.freeze({
       version: 1,
       refFor, resolve, rectOf, inViewport, accessibleName, implicitRole, isSecretField,
       deepActiveElement, deepQuery, snapshot, readText, checkAny, elementAtPoint, clip,
-      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, takeReresolved, fieldValue, describe,
+      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, takeReresolved, fieldValue, frameState, describe,
       secretTargetInfo, fillSecret, secretGuard,
     }),
     writable: false, configurable: false, enumerable: false,

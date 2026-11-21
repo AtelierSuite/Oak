@@ -7,6 +7,8 @@ enum JSBridgeError: Error, LocalizedError, Equatable {
     case noWebView
     /// A JS dialog opened while the script ran; the page is blocked until it is answered.
     case dialogOpened
+    /// A frame ref (#52) points at a frame that has gone away.
+    case frameGone(Int)
 
     var errorDescription: String? {
         switch self {
@@ -14,6 +16,7 @@ enum JSBridgeError: Error, LocalizedError, Equatable {
         case .timeout(let s): "JavaScript timed out after \(Int(s))s"
         case .exception(let m): "JavaScript error: \(m)"
         case .noWebView: "The web view is not available"
+        case .frameGone(let f): "Frame f\(f) is gone (the page changed); take a new snapshot"
         }
     }
 }
@@ -60,9 +63,14 @@ final class JSBridge {
 
     /// Evaluates `script` as the body of an async function in the oak world of the main frame.
     /// `args` become local variables of that function.
-    func evaluate(_ script: String, args: [String: JSONValue] = [:],
+    func evaluate(_ script: String, args: [String: JSONValue] = [:], frame: Int? = nil,
                   timeout: Double = JSBridge.defaultTimeout) async throws -> JSONValue {
         guard webView != nil else { throw JSBridgeError.noWebView }
+        var frameInfo: WKFrameInfo?
+        if let frame {
+            guard let info = frameLookup?(frame) else { throw JSBridgeError.frameGone(frame) }
+            frameInfo = info
+        }
         let id = UUID()
         let abort = AbortHandle()
         inFlight[id] = abort
@@ -70,7 +78,7 @@ final class JSBridge {
         do {
             return try await withTimeout(timeout, abort: abort) { @MainActor [weak self] in
                 guard let self else { throw JSBridgeError.noWebView }
-                return try await self.rawEvaluate(script, args: args)
+                return try await self.rawEvaluate(script, args: args, frame: frameInfo)
             }
         } catch is TimeoutError {
             throw JSBridgeError.timeout(seconds: timeout)
@@ -82,11 +90,11 @@ final class JSBridge {
         for handle in inFlight.values { handle.abort(error) }
     }
 
-    private func rawEvaluate(_ script: String, args: [String: JSONValue]) async throws -> JSONValue {
+    private func rawEvaluate(_ script: String, args: [String: JSONValue], frame: WKFrameInfo?) async throws -> JSONValue {
         guard let webView else { throw JSBridgeError.noWebView }
         do {
             let result = try await webView.callAsyncJavaScript(
-                script, arguments: args.mapValues(\.foundationObject), in: nil, contentWorld: JSBridge.world)
+                script, arguments: args.mapValues(\.foundationObject), in: frame, contentWorld: JSBridge.world)
             return JSONValue(foundation: result)
         } catch {
             throw JSBridge.map(error)
@@ -94,11 +102,48 @@ final class JSBridge {
     }
 
     /// Calls `window.__oak.<function>(...args)` with positional arguments.
-    func callHelper(_ function: String, _ arguments: [JSONValue] = [],
+    /// Refs prefixed with a frame (`f2:e5`, #52) run the helper in that cross-origin frame with
+    /// the plain ref; `frame` forces one.
+    func callHelper(_ function: String, _ arguments: [JSONValue] = [], frame: Int? = nil,
                     timeout: Double = JSBridge.defaultTimeout) async throws -> JSONValue {
-        try await evaluate("if (!window.__oak) { throw new Error('No page is loaded yet (navigate first)'); } return window.__oak[fn].apply(null, args);",
-                           args: ["fn": .string(function), "args": .array(arguments)],
-                           timeout: timeout)
+        let (routed, args) = try Self.route(arguments)
+        return try await evaluate("if (!window.__oak) { throw new Error('No page is loaded yet (navigate first)'); } return window.__oak[fn].apply(null, args);",
+                                  args: ["fn": .string(function), "args": .array(args)],
+                                  frame: frame ?? routed, timeout: timeout)
+    }
+
+    /// Looks up a registered cross-origin frame by id (set by `BrowserEngine`).
+    var frameLookup: ((Int) -> WKFrameInfo?)?
+
+    /// Splits `f2:e5` into frame 2 and `e5`.
+    nonisolated static func splitFrameRef(_ ref: String) -> (frame: Int, ref: String)? {
+        guard ref.first == "f", let colon = ref.firstIndex(of: ":"),
+              let n = Int(ref[ref.index(after: ref.startIndex)..<colon]) else { return nil }
+        return (n, String(ref[ref.index(after: colon)...]))
+    }
+
+    /// Strips frame prefixes from ref arguments (strings, or objects with a `ref`), returning the
+    /// frame they name. Refs from two different frames in one call are an error.
+    nonisolated static func route(_ arguments: [JSONValue]) throws -> (Int?, [JSONValue]) {
+        var frame: Int?
+        func take(_ ref: String) throws -> String? {
+            guard let (f, plain) = splitFrameRef(ref) else { return nil }
+            if let frame, frame != f { throw JSBridgeError.exception("Those refs are in different frames") }
+            frame = f
+            return plain
+        }
+        var out: [JSONValue] = []
+        for arg in arguments {
+            if case .string(let s) = arg, let plain = try take(s) {
+                out.append(.string(plain))
+            } else if case .object(var o) = arg, case .string(let s)? = o["ref"], let plain = try take(s) {
+                o["ref"] = .string(plain)
+                out.append(.object(o))
+            } else {
+                out.append(arg)
+            }
+        }
+        return (frame, out)
     }
 
     /// Serializes a result as JSON for the model, truncated with a marker.

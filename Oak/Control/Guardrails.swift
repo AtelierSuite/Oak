@@ -25,9 +25,10 @@ enum Guardrails {
             guard let app, call.name == "click", (call.input.string("button") ?? "left") == "left" else { return nil }
             let name: String
             if let ref = call.input.string("ref") {
+                let split = JSBridge.splitFrameRef(ref)
                 guard let r = try? await app.browser.bridge.evaluate(
                     "const el = window.__oak.resolve(ref); if (!el) { return null; } const c = el.closest('a,button,[role=button],input[type=submit],input[type=button]') || el; return window.__oak.accessibleName(c) || (c.value || '');",
-                    args: ["ref": .string(ref)], timeout: 5).stringValue else { return nil }
+                    args: ["ref": .string(split?.ref ?? ref)], frame: split?.frame, timeout: 5).stringValue else { return nil }
                 name = r
             } else if let x = call.input.double("x"), let y = call.input.double("y") {
                 let scale = app.browser.observer.lastScreenshot?.cssPerPixel ?? 1

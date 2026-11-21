@@ -1,0 +1,82 @@
+import Foundation
+import Testing
+@testable import Oak
+
+/// Cross-origin iframes show up in snapshots with frame-prefixed refs, and actions reach them (#52).
+@MainActor
+@Suite(.serialized)
+struct CrossOriginFrameTests {
+    private func load() async throws -> BrowserEngine {
+        let engine = try await TestBrowser.serve("xframe")
+        for _ in 0..<50 where engine.isolatedFrames.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        return engine
+    }
+
+    private func status(_ engine: BrowserEngine) async throws -> String {
+        try await engine.bridge.evaluate("return document.getElementById('status').textContent;").stringValue ?? ""
+    }
+
+    @Test func theFrameIsCrossOriginAndRegisters() async throws {
+        let engine = try await load()
+        let reachable = try await engine.bridge.evaluate("return !!document.getElementById('pay').contentDocument;")
+        #expect(reachable == false, "the fixture frame must be cross-origin")
+        #expect(engine.isolatedFrames.count == 1)
+    }
+
+    @Test func snapshotListsFrameElementsWithPrefixedRefs() async throws {
+        let engine = try await load()
+        let snap = try await engine.observer.snapshot(mode: .full)
+        let id = try #require(engine.isolatedFrames.first?.id)
+        #expect(snap.text.contains("Frame f\(id) (cross-origin iframe, oak-test://payments/frame-form)"))
+        let holder = try #require(snap.elements.first { $0.name == "Cardholder" })
+        #expect(holder.ref.hasPrefix("f\(id):e"))
+        #expect(snap.text.contains("[\(holder.ref)] textbox \"Cardholder\""))
+    }
+
+    @Test func typeSelectAndClickInsideTheFrame() async throws {
+        let engine = try await load()
+        let snap = try await engine.observer.snapshot(mode: .full)
+        func ref(_ name: String) throws -> String { try #require(snap.elements.first { $0.name.hasPrefix(name) }?.ref) }
+        let input = JSInputDriver(engine: engine)
+
+        let typed = try await input.type("Ada", into: .ref(try ref("Cardholder")), clearFirst: true)
+        #expect(typed.fieldNote == nil)
+        #expect(!typed.hadNoEffect)
+        let selected = try await input.select(.ref(try ref("Plan")), option: "Yearly")
+        #expect(selected.fieldNote == "Now selected: \"Yearly\".")
+        let clicked = try await input.click(.ref(try ref("Continue")))
+        #expect(!clicked.hadNoEffect)
+        #expect(clicked.changes.contains { $0.contains("Thanks, Ada") })
+        #expect(try await status(engine) == "Paid by Ada (Yearly)")
+    }
+
+    @Test func readTextIncludesFrameText() async throws {
+        let engine = try await load()
+        let text = try await engine.observer.readText().text
+        #expect(text.contains("Waiting for payment"))
+        #expect(text.contains("Secure payment form"))
+    }
+
+    @Test func refsFromAGoneFrameFailClearly() async throws {
+        let engine = try await load()
+        let snap = try await engine.observer.snapshot(mode: .full)
+        let holder = try #require(snap.elements.first { $0.name == "Cardholder" }?.ref)
+        try await engine.navigate(to: FixtureServer.base + "delayed")
+        do {
+            _ = try await JSInputDriver(engine: engine).click(.ref(holder))
+            Issue.record("expected the frame to be gone")
+        } catch {
+            #expect(error.localizedDescription.contains("is gone"))
+        }
+    }
+
+    @Test func frameRefRouting() throws {
+        #expect(JSBridge.splitFrameRef("f12:e3")?.frame == 12)
+        #expect(JSBridge.splitFrameRef("f12:e3")?.ref == "e3")
+        #expect(JSBridge.splitFrameRef("e3") == nil)
+        let (frame, args) = try JSBridge.route([["ref": "f2:e9"], .string("x")])
+        #expect(frame == 2)
+        #expect(args[0]["ref"] == "e9")
+        #expect(throws: JSBridgeError.self) { _ = try JSBridge.route([.string("f1:e1"), .string("f2:e2")]) }
+    }
+}

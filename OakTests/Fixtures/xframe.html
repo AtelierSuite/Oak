@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Checkout</title></head>
+<body>
+<h1>Checkout</h1>
+<p id="status">Waiting for payment</p>
+<iframe id="pay" src="oak-test://payments/frame-form" width="360" height="320"></iframe>
+<script>
+window.addEventListener("message", (e) => {
+  if (e.data && e.data.paid) { document.getElementById("status").textContent = "Paid by " + e.data.paid + " (" + e.data.plan + ")"; }
+});
+</script>
+</body>
+</html>
