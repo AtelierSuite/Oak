@@ -99,18 +99,18 @@ nonisolated enum ProviderError: Error, Sendable, Hashable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unavailable(let r): "Model unavailable: \(r)"
-        case .contextOverflow: "The conversation is too long for this model."
-        case .guardrailViolation(let m): "The model's safety guardrails blocked this request. \(m)"
-        case .unsupportedLanguage: "The model doesn't support this language."
-        case .rateLimited: "Rate limited by the model provider."
-        case .authentication(let m): "Check your API key. \(m)"
+        case .unavailable(let r): String(localized: "Model unavailable: \(r)")
+        case .contextOverflow: String(localized: "The conversation is too long for this model.")
+        case .guardrailViolation(let m): String(localized: "The model's safety guardrails blocked this request. \(m)")
+        case .unsupportedLanguage: String(localized: "The model doesn't support this language.")
+        case .rateLimited: String(localized: "Rate limited by the model provider.")
+        case .authentication(let m): String(localized: "Check your API key. \(m)")
         case .badRequest(let m): m
-        case .refusal(let c): "The model declined to continue" + (c.map { " (\($0))." } ?? ".")
-        case .server(let s, let m): "Server error \(s): \(m)"
-        case .network(let m): "Network error: \(m)"
-        case .invalidResponse(let m): "Invalid response: \(m)"
-        case .cancelled: "Cancelled."
+        case .refusal(let c): c.map { String(localized: "The model declined to continue (\($0)).") } ?? String(localized: "The model declined to continue.")
+        case .server(let s, let m): String(localized: "Server error \(s): \(m)")
+        case .network(let m): String(localized: "Network error: \(m)")
+        case .invalidResponse(let m): String(localized: "Invalid response: \(m)")
+        case .cancelled: String(localized: "Cancelled.")
         }
     }
 }

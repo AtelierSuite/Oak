@@ -72,7 +72,7 @@ struct SecretSheet: View {
         submit(v)
     }
 
-    private var title: String {
+    private var title: LocalizedStringKey {
         switch request.kind {
         case .password: "Enter your password"
         case .otp: "Enter the code"
@@ -81,7 +81,7 @@ struct SecretSheet: View {
         }
     }
 
-    private var placeholder: String {
+    private var placeholder: LocalizedStringKey {
         switch request.kind {
         case .password: "Password"
         case .otp: "One-time code"

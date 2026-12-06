@@ -201,7 +201,7 @@ final class AppModel {
         case .plain(let p) where p.isEmpty:
             return
         case .unknown(let name):
-            promptError = "No skill named \(name)."
+            promptError = String(localized: "No skill named \(name).")
             return
         case .builtin(.stop, _):
             session.stop()

@@ -66,7 +66,7 @@ private struct ModelSection: View {
         .task(id: app.settings.secretsVersion) {
             availability = [
                 .applePrivateCloud: AppleProvider.availability(),
-                .claude: app.settings.hasClaudeAPIKey ? .available : .unavailable(reason: "Add an API key below."),
+                .claude: app.settings.hasClaudeAPIKey ? .available : .unavailable(reason: String(localized: "Add an API key below.")),
             ]
         }
     }
@@ -77,6 +77,7 @@ private struct ClaudeSection: View {
     @State private var keyInput = ""
     @State private var testResult: String?
     @State private var testing = false
+    @State private var testSucceeded = false
     @State private var newHeaderName = ""
     @State private var newHeaderValue = ""
 
@@ -128,7 +129,7 @@ private struct ClaudeSection: View {
                     HStack {
                         Text(name).font(.callout.monospaced())
                         Spacer()
-                        Text("••••").foregroundStyle(.secondary)
+                        Text(verbatim: "••••").foregroundStyle(.secondary)
                         Button(role: .destructive) {
                             var h = settings.claudeCustomHeaders; h[name] = nil; settings.setClaudeCustomHeaders(h)
                         } label: { Image(systemName: "minus.circle") }
@@ -152,7 +153,7 @@ private struct ClaudeSection: View {
             }
             .disabled(testing || !settings.hasClaudeAPIKey || SettingsStore.validateEndpoint(settings.claudeEndpoint) != nil)
             if let testResult {
-                Text(testResult).font(.footnote).foregroundStyle(testResult == "Connected." ? .green : .red)
+                Text(testResult).font(.footnote).foregroundStyle(testSucceeded ? .green : .red)
                     .textSelection(.enabled)
             }
         } header: {
@@ -173,7 +174,8 @@ private struct ClaudeSection: View {
         testing = true
         defer { testing = false }
         let error = await ClaudeProvider(config: app.settings.claudeConfig).testConnection()
-        testResult = error ?? "Connected."
+        testSucceeded = error == nil
+        testResult = error ?? String(localized: "Connected.")
     }
 }
 
@@ -190,14 +192,14 @@ private struct PrivacySection: View {
                         Task {
                             let store = WKWebsiteDataStore.default()
                             await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
-                            cleared = "Website data cleared."
+                            cleared = String(localized: "Website data cleared.")
                         }
                     }
                 }
             Button("Clear transcript") {
                 app.session.transcript.clear()
                 app.session.finalAnswer = nil
-                cleared = "Transcript cleared."
+                cleared = String(localized: "Transcript cleared.")
             }
             .disabled(app.session.isRunning)
             if let cleared { Text(cleared).font(.footnote).foregroundStyle(.secondary) }

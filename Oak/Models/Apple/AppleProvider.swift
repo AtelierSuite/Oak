@@ -38,20 +38,20 @@ nonisolated final class AppleProvider: ToolExecutingProvider {
 
     static func availability() -> Availability {
         #if targetEnvironment(simulator)
-        return .unavailable(reason: "Private Cloud Compute isn't available on the iOS Simulator.")
+        return .unavailable(reason: String(localized: "Private Cloud Compute isn't available on the iOS Simulator."))
         #else
         // Using the PCC model without the com.apple.developer.private-cloud-compute
         // entitlement is a fatal error inside the framework (even though `availability`
         // reports `.available`). Builds that have the entitlement define OAK_PCC.
         guard hasPrivateCloudEntitlement else {
-            return .unavailable(reason: "This build of Oak doesn't have the Private Cloud Compute entitlement (it requires App Store Small Business Program eligibility).")
+            return .unavailable(reason: String(localized: "This build of Oak doesn't have the Private Cloud Compute entitlement (it requires App Store Small Business Program eligibility)."))
         }
         switch PrivateCloudComputeLanguageModel().availability {
         case .available: return .available
         case .unavailable(.deviceNotEligible):
-            return .unavailable(reason: "Private Cloud Compute isn't available to this app or device (requires App Store Small Business Program eligibility).")
-        case .unavailable(.systemNotReady): return .unavailable(reason: "Private Cloud Compute isn't ready yet.")
-        case .unavailable: return .unavailable(reason: "Private Cloud Compute is unavailable.")
+            return .unavailable(reason: String(localized: "Private Cloud Compute isn't available to this app or device (requires App Store Small Business Program eligibility)."))
+        case .unavailable(.systemNotReady): return .unavailable(reason: String(localized: "Private Cloud Compute isn't ready yet."))
+        case .unavailable: return .unavailable(reason: String(localized: "Private Cloud Compute is unavailable."))
         }
         #endif
     }
@@ -84,7 +84,7 @@ nonisolated final class AppleProvider: ToolExecutingProvider {
                         task: taskText, history: history, compactor: compactor, executor: executor,
                         isContextOverflow: { Self.map($0) as? ProviderError == .contextOverflow },
                         onCompact: { _ in
-                            continuation.yield(.notice("Compacted the task history to fit Private Cloud Compute's context window."))
+                            continuation.yield(.notice(String(localized: "Compacted the task history to fit Private Cloud Compute's context window.")))
                         },
                         session: { prompt, executor in
                             try await Self.runSession(prompt: prompt, instructions: instructions,

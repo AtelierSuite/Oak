@@ -6,7 +6,7 @@ nonisolated enum SlashCommand: Equatable {
         case stop
         var summary: String {
             switch self {
-            case .stop: "Stop the current task"
+            case .stop: String(localized: "Stop the current task")
             }
         }
     }
