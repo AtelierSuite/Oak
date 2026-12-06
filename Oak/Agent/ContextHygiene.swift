@@ -12,17 +12,22 @@ nonisolated struct ContextHygiene: Sendable {
 
     static let snapshotElided = "[snapshot elided]"
     static let screenshotElided = "[screenshot elided]"
+    static let navigationSnapshotTools: Set<String> = ["navigate", "go_back", "go_forward", "reload", "switch_tab"]
 
     func apply(to conversation: inout AgentConversation, toolNames: [String: String]) {
         var screenshots: [(Int, Int)] = []
-        var snapshots: [(Int, Int)] = []
+        var snapshots: [(Int, Int, Bool)] = []
         for (m, message) in conversation.messages.enumerated() {
             for (b, block) in message.content.enumerated() {
                 guard case .toolResult(let r) = block else { continue }
+                let name = toolNames[r.callID]
                 if r.content.contains(where: { if case .image = $0 { true } else { false } }) {
                     screenshots.append((m, b))
-                } else if toolNames[r.callID] == "snapshot", r.joinedText != Self.snapshotElided, !r.isError {
-                    snapshots.append((m, b))
+                } else if name == "snapshot", r.joinedText != Self.snapshotElided, !r.isError {
+                    snapshots.append((m, b, false))
+                } else if let name, Self.navigationSnapshotTools.contains(name), !r.isError,
+                          r.joinedText.contains("<page_content") {
+                    snapshots.append((m, b, true))
                 }
             }
         }
@@ -34,8 +39,15 @@ nonisolated struct ContextHygiene: Sendable {
             }
         }
         if snapshots.count > keepSnapshots + slack {
-            for (m, b) in snapshots.dropLast(keepSnapshots) {
-                elide(&conversation, m, b) { r in r.content = [.text(Self.snapshotElided)] }
+            for (m, b, keepHeader) in snapshots.dropLast(keepSnapshots) {
+                elide(&conversation, m, b) { r in
+                    if keepHeader, let range = r.joinedText.range(of: "<page_content") {
+                        let header = r.joinedText[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+                        r.content = [.text(header.isEmpty ? Self.snapshotElided : header + "\n" + Self.snapshotElided)]
+                    } else {
+                        r.content = [.text(Self.snapshotElided)]
+                    }
+                }
             }
         }
     }

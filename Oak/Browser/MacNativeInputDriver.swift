@@ -42,17 +42,18 @@ final class MacNativeInputDriver: JSInputDriver {
         }
     }
 
-    override func type(_ text: String, into target: Target?, clearFirst: Bool) async throws -> ActionReport {
-        if target?.frameID != nil { return try await super.type(text, into: target, clearFirst: clearFirst) }
-        // Focus (and optionally clear) through the shared path, then type natively.
-        if let target {
-            _ = try await click(target)
-        }
-        if clearFirst {
-            try sendKey(characters: "a", keyCode: UInt16(kVK_ANSI_A), modifiers: .command)
-            try sendKey(characters: "\u{7f}", keyCode: UInt16(kVK_Delete), modifiers: [])
-        }
-        let report = try await perform("Typed \(text.count) characters") {
+    override func type(_ text: String, into target: Target?, clearFirst: Bool, submit: Bool = false) async throws -> ActionReport {
+        if target?.frameID != nil { return try await super.type(text, into: target, clearFirst: clearFirst, submit: submit) }
+        // Focus, optionally clear, type, and optionally submit in a single perform() cycle.
+        let focusPoint: NSPoint? = if let target { try windowPoint(css: try await prepare(target)) } else { nil }
+        let report = try await perform("Typed \(text.count) characters", mayNavigate: submit) {
+            if let focusPoint {
+                try await self.synthesizeClick(at: focusPoint, button: .left, clickCount: 1)
+            }
+            if clearFirst {
+                try self.sendKey(characters: "a", keyCode: UInt16(kVK_ANSI_A), modifiers: .command)
+                try self.sendKey(characters: "\u{7f}", keyCode: UInt16(kVK_Delete), modifiers: [])
+            }
             for ch in text {
                 let s = String(ch)
                 if s == "\n" {
@@ -61,8 +62,13 @@ final class MacNativeInputDriver: JSInputDriver {
                     try self.sendKey(characters: s, keyCode: 0, modifiers: [], typing: true)
                 }
             }
+            if submit {
+                try self.sendKey(characters: "\r", keyCode: UInt16(kVK_Return), modifiers: [])
+                return ["ok": true, "effect": "pressed Enter"]
+            }
             return ["ok": true]
         }
+        guard !submit else { return report }
         // The click above focused the target; read back whatever is focused now.
         return await checkTyped(text, ref: nil, clearFirst: clearFirst, report: report)
     }

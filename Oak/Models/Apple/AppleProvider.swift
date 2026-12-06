@@ -62,6 +62,9 @@ nonisolated final class AppleProvider: ToolExecutingProvider {
             case .unavailable: return .unavailable(reason: "Apple Intelligence is unavailable.")
             }
         case .privateCloud:
+            #if targetEnvironment(simulator)
+            return .unavailable(reason: "Private Cloud Compute isn't available on the iOS Simulator.")
+            #else
             // Using the PCC model without the com.apple.developer.private-cloud-compute
             // entitlement is a fatal error inside the framework (even though `availability`
             // reports `.available`). Builds that have the entitlement define OAK_PCC.
@@ -75,6 +78,7 @@ nonisolated final class AppleProvider: ToolExecutingProvider {
             case .unavailable(.systemNotReady): return .unavailable(reason: "Private Cloud Compute isn't ready yet.")
             case .unavailable: return .unavailable(reason: "Private Cloud Compute is unavailable.")
             }
+            #endif
         }
     }
 

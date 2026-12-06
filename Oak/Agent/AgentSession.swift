@@ -55,6 +55,8 @@ final class AgentSession {
     /// The question or confirmation the UI should show (ask_user / confirm_action).
     private(set) var pendingQuestion: UserQuestion?
     private(set) var pendingConfirmation: ActionConfirmation?
+    /// A Markdown result page staged by `present_result_page`, displayed in the WebView once done.
+    private(set) var stagedResultPage: ResultPage?
     /// The step at which the user last approved a confirm_action (#15 click backstop).
     private(set) var lastApprovedConfirmationStep: Int?
 
@@ -78,6 +80,8 @@ final class AgentSession {
     @ObservationIgnored private var escalationRequested = false
     @ObservationIgnored private var forceClaudeReason: ModelRouter.Reason?
     @ObservationIgnored private var warnedBudget = false
+    @ObservationIgnored private var isContinuingTask = false
+    @ObservationIgnored private var currentTaskPrompt: String?
     /// Set when the user steers an internal-loop provider, so it stops at the next tool call
     /// and the message can be added to the conversation.
     @ObservationIgnored private var steerRequested = false
@@ -86,7 +90,8 @@ final class AgentSession {
     /// to the conversation before the next model turn.
     private(set) var pendingSteering: [String] = []
 
-    var isRunning: Bool { task != nil }
+    /// Observed running flag (`task` itself is `@ObservationIgnored`, so views observe this).
+    private(set) var isRunning = false
 
     init(registry: ToolRegistry? = nil) {
         self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all() + [HandoffTools.requestUserAction, SecretTools.requestSecret, SkillTools.loadSkill])
@@ -118,6 +123,9 @@ final class AgentSession {
         escalationRequested = false
         escalationOutcome = nil
         let continuing = continuing && skill == nil && !conversation.messages.isEmpty
+        isContinuingTask = continuing
+        currentTaskPrompt = prompt
+        stagedResultPage = nil
         if !continuing { transcript.clear() }
         pendingSteering = []
         steerRequested = false
@@ -146,6 +154,7 @@ final class AgentSession {
             }
             app.arbiter.beginTask()
         }
+        isRunning = true
         task = Task { [weak self] in
             await self?.run()
         }
@@ -228,6 +237,15 @@ final class AgentSession {
             }
         }
         activate(provider)
+        // Give the model the currently open page right away so it doesn't spend turn 1 on snapshot.
+        if !isContinuingTask, let url = app.browser.url, url != BrowserEngine.welcomeURL {
+            let mode: PageSnapshot.Mode = provider.capabilities.prefersCompactSnapshots ? .compact : .full
+            if let snap = try? await app.browser.observer.snapshot(mode: mode) {
+                conversation.append(AgentMessage(role: .user, content: [
+                    .text(Self.initialPagePrefix + pageContent(snap.text, source: snap.url)),
+                ]))
+            }
+        }
         let started = ContinuousClock.now
 
         while !Task.isCancelled {
@@ -301,6 +319,7 @@ final class AgentSession {
             case .pauseTurn:
                 continue
             case .maxTokens:
+                await presentStagedResultPageIfNeeded()
                 return finish(answer: text + "\n\n_The model hit its output limit. Ask again to continue._")
             case .refusal:
                 return finish(error: "The model declined to continue this task.")
@@ -312,6 +331,7 @@ final class AgentSession {
                     statusText = "Checking the result…"
                     continue
                 }
+                await presentStagedResultPageIfNeeded()
                 return finish(answer: text.isEmpty ? "Done." : text)
             }
         }
@@ -567,10 +587,29 @@ final class AgentSession {
                 if case .textDelta(let d) = event { parts.append(d) }
             }
             let text = parts.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            await presentStagedResultPageIfNeeded()
             finish(answer: text.isEmpty ? "I ran out of steps before finishing." : text)
         } catch {
+            await presentStagedResultPageIfNeeded()
             finish(answer: "I ran out of steps before finishing, and couldn't summarize: \(error.localizedDescription)")
         }
+    }
+
+    /// Stages a Markdown result page to be presented in the WebView once the task finishes.
+    func stageResultPage(title: String, markdown: String) {
+        stagedResultPage = ResultPage(
+            title: redactor.redact(title),
+            markdown: redactor.redact(markdown),
+            prompt: currentTaskPrompt.map { redactor.redact($0) }
+        )
+    }
+
+    /// Loads any staged result page into the browser right before finishing the task.
+    private func presentStagedResultPageIfNeeded() async {
+        guard let page = stagedResultPage else { return }
+        stagedResultPage = nil
+        statusText = "Presenting result page…"
+        await app?.browser.loadResultPage(page)
     }
 
     private func finish(answer: String) {
@@ -594,7 +633,9 @@ final class AgentSession {
     /// Returns control to the user, then lets the app run the next queued prompt.
     private func end(completed: Bool) {
         task = nil
+        isRunning = false
         steerRequested = false
+        stagedResultPage = nil
         let unsent = pendingSteering
         pendingSteering = []
         recordVisitedHosts()
@@ -613,17 +654,37 @@ final class AgentSession {
         if !line.isEmpty { statusText = JSBridge.truncate(line, limit: 90) }
     }
 
+    nonisolated static let initialPagePrefix = "Current page (already open in the browser):\n"
+
     static func progressText(for call: ToolCall) -> String {
         switch call.name {
         case "navigate": "Opening \(URL(string: call.input.string("url") ?? "")?.host() ?? call.input.string("url") ?? "page")…"
+        case "go_back": "Going back…"
+        case "go_forward": "Going forward…"
+        case "reload": "Reloading page…"
+        case "list_tabs": "Checking open tabs…"
+        case "switch_tab": "Switching to tab \(call.input.string("tab") ?? "")…"
+        case "close_tab": "Closing tab…"
         case "snapshot": "Looking at the page…"
         case "screenshot": "Taking a screenshot…"
         case "read_text": "Reading…"
         case "click": "Clicking…"
-        case "type": "Typing…"
+        case "type": call.input.bool("submit") == true ? "Typing and submitting…" : "Typing…"
         case "press_key": "Pressing \(call.input.string("keys") ?? "a key")…"
-        case "scroll": "Scrolling…"
+        case "scroll":
+            if let dy = call.input.double("dy"), dy < 0 { "Scrolling up…" } else { "Scrolling down…" }
+        case "hover": "Hovering…"
+        case "select_option":
+            if let opt = call.input.string("option"), !opt.isEmpty {
+                "Selecting \(JSBridge.truncate(opt, limit: 30))…"
+            } else {
+                "Selecting option…"
+            }
+        case "eval_js": "Running page script…"
         case "wait_for": "Waiting for the page…"
+        case "dialog": "Answering dialog…"
+        case "load_skill": "Loading skill \(call.input.string("name") ?? "")…"
+        case "present_result_page": "Preparing result page…"
         case "request_user_action", "request_secret": "Waiting for you…"
         case "confirm_action", "ask_user": "Waiting for your answer…"
         default: "Working…"

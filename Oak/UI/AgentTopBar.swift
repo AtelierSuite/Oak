@@ -55,6 +55,14 @@ struct AgentTopBar: View {
                         .foregroundStyle(isWorking ? .primary : .secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                    if isWorking, app.session.stepCount > 0 {
+                        Text("\(app.session.stepCount)")
+                            .font(.caption2.monospacedDigit().weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.primary.opacity(0.08), in: .capsule)
+                    }
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)

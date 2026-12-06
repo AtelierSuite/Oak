@@ -49,6 +49,8 @@ private extension BrowserScreen {
 
     var answerCard: some View {
         AnswerCard(markdown: app.session.finalAnswer ?? "",
+                   canFollowUp: !app.session.isRunning && !app.session.conversation.messages.isEmpty,
+                   onFollowUp: { app.beginFollowUp() },
                    onShowSteps: { showTranscript = true },
                    onDismiss: { app.session.finalAnswer = nil })
     }

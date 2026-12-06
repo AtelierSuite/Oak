@@ -68,6 +68,8 @@ final class BrowserEngine: NSObject {
 
     /// Hosts visited during the current task (recorded for the transcript, #15).
     private(set) var visitedHosts: [String] = []
+    /// The most recently presented agent-generated result page, if currently displayed.
+    private(set) var lastResultPage: ResultPage?
 
     /// Returns a reason string to block a navigation to `URL`, or nil to allow it (#15 domain scope).
     @ObservationIgnored var navigationGate: ((URL) -> String?)?
@@ -318,9 +320,17 @@ final class BrowserEngine: NSObject {
 
     /// Loads the bundled welcome page as `about:blank`.
     func loadWelcomePage() {
+        lastResultPage = nil
         guard let url = Bundle.main.url(forResource: "welcome", withExtension: "html"),
               let html = try? String(contentsOf: url, encoding: .utf8) else { return }
         webView.loadHTMLString(html, baseURL: Self.welcomeURL)
+    }
+
+    /// Renders a Markdown `ResultPage` as a styled webpage in the active WebView.
+    func loadResultPage(_ page: ResultPage) async {
+        lastResultPage = page
+        let html = ResultPageRenderer.renderHTML(for: page)
+        try? await loadHTML(html, baseURL: Self.welcomeURL)
     }
 
     private func syncState() {
@@ -360,6 +370,7 @@ final class BrowserEngine: NSObject {
             throw BrowserError.navigationBlocked(reason)
         }
         let stream = events.stream()
+        lastResultPage = nil
         webView.load(URLRequest(url: url))
         try await waitForLoad(stream: stream, timeout: timeout, target: url)
         return webView.url ?? url

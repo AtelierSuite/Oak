@@ -100,6 +100,13 @@ struct InputDriverTests {
         #expect(report.focused?.contains("Agree") == true)
     }
 
+    @Test func typeWithSubmitSubmitsFormInOneStep() async throws {
+        let (engine, input) = try await setUp()
+        let report = try await input.type("Grace", into: .ref(try await ref(engine, "name")), clearFirst: true, submit: true)
+        #expect(report.detail.contains("submitted form") || report.detail.contains("pressed Enter"))
+        #expect(try await page(engine, "window.submitted.name") == "Grace")
+    }
+
     @Test func keyComboParsing() {
         #expect(KeyCombo(parsing: "Enter") == KeyCombo(key: "Enter"))
         #expect(KeyCombo(parsing: "Cmd+A") == KeyCombo(key: "A", meta: true))

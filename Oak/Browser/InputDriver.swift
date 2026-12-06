@@ -137,7 +137,7 @@ nonisolated enum InputError: Error, LocalizedError, Equatable {
 @MainActor
 protocol InputDriver: AnyObject {
     func click(_ target: Target, button: MouseButton, clickCount: Int) async throws -> ActionReport
-    func type(_ text: String, into target: Target?, clearFirst: Bool) async throws -> ActionReport
+    func type(_ text: String, into target: Target?, clearFirst: Bool, submit: Bool) async throws -> ActionReport
     func press(_ keys: KeyCombo) async throws -> ActionReport
     func scroll(_ target: Target?, dx: Double, dy: Double) async throws -> ActionReport
     func hover(_ target: Target) async throws -> ActionReport
@@ -147,6 +147,10 @@ protocol InputDriver: AnyObject {
 extension InputDriver {
     func click(_ target: Target) async throws -> ActionReport {
         try await click(target, button: .left, clickCount: 1)
+    }
+
+    func type(_ text: String, into target: Target?, clearFirst: Bool) async throws -> ActionReport {
+        try await type(text, into: target, clearFirst: clearFirst, submit: false)
     }
 }
 
@@ -176,19 +180,16 @@ class JSInputDriver: InputDriver {
     static let untrustedClickHint = "This click was simulated with JavaScript, which some pages ignore. If trying again "
         + "(or pressing Enter on it) doesn't work, use request_user_action to have the user tap it."
 
-    func type(_ text: String, into target: Target?, clearFirst: Bool) async throws -> ActionReport {
+    func type(_ text: String, into target: Target?, clearFirst: Bool, submit: Bool = false) async throws -> ActionReport {
         var ref: JSONValue = .null
-        if let target {
-            guard case .ref(let r) = target else {
-                // Typing at a point: click to focus first.
-                _ = try await click(target)
-                return try await self.type(text, into: nil, clearFirst: clearFirst)
+        if case .ref(let r) = target { ref = .string(r) }
+        let report = try await perform("Typed \(text.count) characters", frame: target?.frameID, mayNavigate: submit) {
+            if case .point = target {
+                _ = try await self.helper("click", [target!.jsValue, .string(MouseButton.left.rawValue), .number(1)])
             }
-            ref = .string(r)
+            return try await self.helper("type", [ref, .string(text), .bool(clearFirst), .bool(submit)])
         }
-        let report = try await perform("Typed \(text.count) characters", frame: target?.frameID) {
-            try await self.helper("type", [ref, .string(text), .bool(clearFirst)])
-        }
+        guard !submit else { return report }
         return await checkTyped(text, ref: target.flatMap { if case .ref(let r) = $0 { r } else { nil } },
                                 clearFirst: clearFirst, report: report)
     }
@@ -234,7 +235,7 @@ class JSInputDriver: InputDriver {
             let p = try await prepare(target!)
             ref = p["target"]?["ref"] ?? .null
         }
-        return try await perform("Scrolled by (\(Int(dx)), \(Int(dy)))", frame: target?.frameID) {
+        return try await perform("Scrolled by (\(Int(dx)), \(Int(dy)))", frame: target?.frameID, mayNavigate: false) {
             let r = try await self.helper("scroll", [ref, .number(dx), .number(dy)])
             if r["moved"]?.boolValue == false { return ["ok": true, "note": "Already at the scroll limit."] }
             return r
@@ -242,7 +243,7 @@ class JSInputDriver: InputDriver {
     }
 
     func hover(_ target: Target) async throws -> ActionReport {
-        try await perform("Hovered \(target.summary)", frame: target.frameID) {
+        try await perform("Hovered \(target.summary)", frame: target.frameID, mayNavigate: false) {
             try await self.helper("hover", [target.jsValue])
         }
     }
@@ -284,12 +285,10 @@ class JSInputDriver: InputDriver {
     }
 
     /// Runs an action, waits for the page to settle and reports what changed.
-    func perform(_ detail: String, frame: Int? = nil, _ action: @escaping () async throws -> JSONValue) async throws -> ActionReport {
-        let before = try? await engine.bridge.callHelper("pageState", [], timeout: 3)
-        _ = try? await engine.bridge.callHelper("markChanges", [], timeout: 3)
+    func perform(_ detail: String, frame: Int? = nil, mayNavigate: Bool = true, _ action: @escaping () async throws -> JSONValue) async throws -> ActionReport {
+        let before = try? await engine.bridge.callHelper("beginAction", [], timeout: 3)
         // Actions inside a cross-origin frame (#52) also compare that frame's state.
-        let frameBefore = frame == nil ? nil : try? await engine.bridge.callHelper("pageState", [], frame: frame, timeout: 3)
-        if frame != nil { _ = try? await engine.bridge.callHelper("markChanges", [], frame: frame, timeout: 3) }
+        let frameBefore = frame == nil ? nil : try? await engine.bridge.callHelper("beginAction", [], frame: frame, timeout: 3)
         let counter = engine.events.counter
         let tabBefore = engine.webView
         let tabCount = engine.tabs.count
@@ -300,37 +299,39 @@ class JSInputDriver: InputDriver {
         } catch JSBridgeError.dialogOpened {
             // The action opened a modal dialog; that is its effect.
         }
-        let refs = (try? await engine.bridge.callHelper("takeReresolved", [], timeout: 3))?.arrayValue?.compactMap(\.stringValue) ?? []
-        let navError = await settle(stream: stream, counterBefore: counter)
-        let busy = engine.pendingDialog == nil ? await waitForQuiet(since: before) : nil
+        let navError = await settle(stream: stream, counterBefore: counter, mayNavigate: mayNavigate)
 
         var report = ActionReport(detail: detail, urlChanged: false, newURL: nil, domChanged: false,
                                   dialog: engine.pendingDialog?.summary, focused: nil, navigationError: navError,
-                                  stillBusy: busy)
+                                  stillBusy: nil)
         if engine.webView !== tabBefore {
             let id = engine.tabID(engine.webView)
             report.tabChange = engine.tabs.count > tabCount
                 ? "A popup opened as tab t\(id) and is now active (switch_tab to go back)."
                 : "The tab closed itself; now on t\(id)."
         }
-        if !refs.isEmpty {
-            report.detail += " (\(refs.joined(separator: ", ")) re-found after the page re-rendered \(refs.count == 1 ? "it" : "them"))"
-        }
-        if let note = result["note"]?.stringValue { report.detail += ". " + note }
-        if let effect = result["effect"]?.stringValue { report.detail += " (\(effect))" }
-        if let method = result["method"]?.stringValue, method != "insertText" { report.detail += " via \(method)" }
-        if report.dialog == nil, let after = try? await engine.bridge.callHelper("pageState", [], timeout: 3) {
-            let beforeURL = before?["url"]?.stringValue
-            let afterURL = after["url"]?.stringValue
-            report.urlChanged = beforeURL != nil && afterURL != beforeURL
-            report.newURL = afterURL
-            report.domChanged = before?["sig"] != after["sig"]
-            if let f = after["focused"], f != .null {
-                report.focused = Self.describe(element: f)
+
+        if report.dialog == nil,
+           let finished = try? await engine.bridge.callHelper(
+               "finishAction",
+               [before?["t"] ?? .null, before?["origin"] ?? .null, before?["sig"] ?? .null,
+                .number(Self.quietIdleMs), .number(Self.quietMaxMs), .number(Double(Self.maxChangeLines))],
+               timeout: Self.quietMaxMs / 1000 + 3) {
+            report.stillBusy = Self.busyReason(from: finished["quiet"])
+            let refs = finished["reresolved"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            if !refs.isEmpty {
+                report.detail += " (\(refs.joined(separator: ", ")) re-found after the page re-rendered \(refs.count == 1 ? "it" : "them"))"
             }
-            if report.domChanged, before?["origin"] == after["origin"],
-               let lines = try? await engine.bridge.callHelper("changes", [.number(Double(Self.maxChangeLines))], timeout: 3) {
-                report.changes = lines.arrayValue?.compactMap(\.stringValue) ?? []
+            if let after = finished["after"] {
+                let beforeURL = before?["url"]?.stringValue
+                let afterURL = after["url"]?.stringValue
+                report.urlChanged = beforeURL != nil && afterURL != beforeURL
+                report.newURL = afterURL
+                report.domChanged = before?["sig"] != after["sig"]
+                if let f = after["focused"], f != .null {
+                    report.focused = Self.describe(element: f)
+                }
+                report.changes = finished["changes"]?.arrayValue?.compactMap(\.stringValue) ?? []
             }
             if let frame, let fb = frameBefore,
                let fa = try? await engine.bridge.callHelper("pageState", [], frame: frame, timeout: 3), fb["sig"] != fa["sig"] {
@@ -345,20 +346,19 @@ class JSInputDriver: InputDriver {
             report.urlChanged = engine.url?.absoluteString != before?["url"]?.stringValue
             report.newURL = engine.url?.absoluteString
         }
+        if let note = result["note"]?.stringValue { report.detail += ". " + note }
+        if let effect = result["effect"]?.stringValue { report.detail += " (\(effect))" }
+        if let method = result["method"]?.stringValue, method != "insertText" { report.detail += " via \(method)" }
         return report
     }
 
     static let maxChangeLines = 20
-    static let quietIdleMs = 300.0
+    static let quietIdleMs = 200.0
     static let quietMaxMs = 3000.0
 
-    /// Waits until requests started by the action finish and the DOM stops changing (#47).
-    /// Returns what was still going on if the wait hit its cap.
-    private func waitForQuiet(since before: JSONValue?) async -> String? {
-        let args: [JSONValue] = [before?["t"] ?? .null, before?["origin"] ?? .null,
-                                 .number(Self.quietIdleMs), .number(Self.quietMaxMs)]
-        guard let r = try? await engine.bridge.callHelper("quiet", args, timeout: Self.quietMaxMs / 1000 + 2),
-              r["quiet"]?.boolValue == false else { return nil }
+    /// Formats the reason `quiet` hit its cap, or nil if the page went quiet.
+    private static func busyReason(from r: JSONValue?) -> String? {
+        guard let r, r["quiet"]?.boolValue == false else { return nil }
         var parts: [String] = []
         if let n = r["requests"]?.intValue, n > 0 { parts.append(n == 1 ? "1 network request pending" : "\(n) network requests pending") }
         if r["busy"]?.boolValue == true { parts.append("a loading indicator is showing") }
@@ -366,10 +366,12 @@ class JSInputDriver: InputDriver {
         return parts.isEmpty ? "still loading" : parts.joined(separator: ", ")
     }
 
-    /// Waits for a "settle": no navigation started within 300 ms, or the navigation finished.
-    private func settle(stream: AsyncStream<NavigationEvent>, counterBefore: Int) async -> String? {
+    /// Waits for a "settle": no navigation started within 150 ms (when `mayNavigate`), or the
+    /// navigation finished. Actions that cannot navigate skip the idle wait unless a load started.
+    private func settle(stream: AsyncStream<NavigationEvent>, counterBefore: Int, mayNavigate: Bool) async -> String? {
         let started = engine.events.counter != counterBefore || engine.isLoading
-        let deadline: Duration = started ? .seconds(10) : .milliseconds(300)
+        guard started || mayNavigate else { return nil }
+        let deadline: Duration = started ? .seconds(10) : .milliseconds(150)
         let outcome: NavigationEvent? = await withTaskGroup(of: NavigationEvent?.self) { group in
             group.addTask {
                 for await e in stream {
@@ -391,8 +393,6 @@ class JSInputDriver: InputDriver {
         // If a navigation started late in the window, give it time to finish.
         if outcome == nil, engine.isLoading {
             _ = await engine.waitFor([.navigationFinished], timeout: 10)
-        } else {
-            try? await Task.sleep(for: .milliseconds(80)) // let the DOM update
         }
         switch outcome {
         case .failed(_, let m): return m

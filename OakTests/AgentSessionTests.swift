@@ -261,4 +261,88 @@ struct AgentSessionTests {
         ContextHygiene().apply(to: &small, toolNames: Dictionary(uniqueKeysWithValues: (0..<5).map { ("s\($0)", "snapshot") }))
         #expect(small == before)
     }
+
+    @Test func navigateIncludesSnapshotAndContextHygieneKeepsHeader() async throws {
+        let mock = MockProvider(steps: [
+            MockProvider.tool("navigate", ["url": .string(Self.subscribePage)]),
+            MockProvider.dynamic { conv in
+                let result = MockProvider.lastToolResultText(conv)
+                let ref = MockProvider.ref(in: result, role: "button", name: "Subscribe") ?? "missing"
+                return [.toolCall(ToolCall(id: "c2", name: "click", input: ["ref": .string(ref)])), .turnEnded(.toolUse)]
+            },
+            MockProvider.answer("Done without extra snapshot."),
+        ])
+        let app = makeApp(mock)
+        app.session.start(prompt: "Open and subscribe")
+        await app.session.waitUntilFinished()
+
+        #expect(app.browser.title == "Subscribed")
+        #expect(app.session.finalAnswer == "Done without extra snapshot.")
+        #expect(mock.requests.count == 3)
+
+        var conv = AgentConversation()
+        var names: [String: String] = [:]
+        for i in 0..<6 {
+            names["n\(i)"] = "navigate"
+            conv.append(AgentMessage(role: .assistant, content: [.toolCall(ToolCall(id: "n\(i)", name: "navigate", input: [:]))]))
+            conv.append(AgentMessage(role: .user, content: [
+                .toolResult(ToolResult(callID: "n\(i)", content: [.text("Loaded https://example.com/\(i)\n<page_content source=\"x\">\nsnap \(i)\n</page_content>")])),
+            ]))
+        }
+        ContextHygiene().apply(to: &conv, toolNames: names)
+        let texts = conv.messages.flatMap(\.toolResults).map(\.joinedText)
+        #expect(texts[0] == "Loaded https://example.com/0\n[snapshot elided]")
+        #expect(texts[5].contains("snap 5"))
+    }
+
+    @Test func initialPageSnapshotIsIncludedWhenPageAlreadyOpen() async throws {
+        let mock = MockProvider(steps: [
+            MockProvider.dynamic { conv in
+                let combined = conv.messages.map(\.text).joined(separator: "\n")
+                let ref = MockProvider.ref(in: combined, role: "button", name: "Subscribe") ?? "missing"
+                return [.toolCall(ToolCall(id: "c1", name: "click", input: ["ref": .string(ref)])), .turnEnded(.toolUse)]
+            },
+            MockProvider.answer("Clicked on turn 1."),
+        ])
+        let app = makeApp(mock)
+        try await app.browser.navigate(to: Self.subscribePage)
+        app.session.start(prompt: "Click Subscribe")
+        await app.session.waitUntilFinished()
+
+        #expect(app.browser.title == "Subscribed")
+        #expect(app.session.finalAnswer == "Clicked on turn 1.")
+        #expect(mock.requests.count == 2)
+    }
+
+    @Test func directURLDetectionAndFollowUpContinuation() async throws {
+        #expect(AppModel.directURL(for: "https://example.com/a")?.absoluteString == "https://example.com/a")
+        #expect(AppModel.directURL(for: "example.com")?.absoluteString == "https://example.com")
+        #expect(AppModel.directURL(for: "news.ycombinator.com/newest")?.absoluteString == "https://news.ycombinator.com/newest")
+        #expect(AppModel.directURL(for: "localhost:3000/test")?.absoluteString == "http://localhost:3000/test")
+        #expect(AppModel.directURL(for: "summarize this page") == nil)
+        #expect(AppModel.directURL(for: "hello") == nil)
+        #expect(AppModel.directURL(for: "/claude hello") == nil)
+
+        let mock = MockProvider(steps: [
+            MockProvider.answer("First answer."),
+            { conv in
+                let first = conv.messages.first?.text ?? ""
+                let last = conv.messages.last?.text ?? ""
+                return [.textDelta("continued \(first) -> \(last)"), .turnEnded(.endTurn)]
+            },
+        ])
+        let app = makeApp(mock)
+        app.promptText = "First question"
+        app.submitPrompt()
+        await app.session.waitUntilFinished()
+        #expect(app.session.finalAnswer == "First answer.")
+
+        app.beginFollowUp()
+        #expect(app.continuingNextPrompt)
+        app.promptText = "Second question"
+        app.submitPrompt()
+        await app.session.waitUntilFinished()
+        #expect(!app.continuingNextPrompt)
+        #expect(app.session.finalAnswer == "continued First question -> Second question")
+    }
 }

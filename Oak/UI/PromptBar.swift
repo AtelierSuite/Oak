@@ -16,6 +16,9 @@ struct PromptBar: View {
             if let command = app.selectedCommand {
                 CommandChip(name: command) { app.clearCommand() }
                     .frame(minHeight: Self.rowHeight)
+            } else if app.continuingNextPrompt && !app.session.isRunning {
+                FollowUpChip { app.continuingNextPrompt = false }
+                    .frame(minHeight: Self.rowHeight)
             }
             TextField(placeholder, text: $app.promptText, axis: Self.axis)
                 .textFieldStyle(.plain)
@@ -41,9 +44,16 @@ struct PromptBar: View {
                 }
                 .onKeyPress(.delete) {
                     // Backspace on an empty field removes the chip.
-                    guard app.promptText.isEmpty, app.selectedCommand != nil else { return .ignored }
-                    app.clearCommand()
-                    return .handled
+                    guard app.promptText.isEmpty else { return .ignored }
+                    if app.selectedCommand != nil {
+                        app.clearCommand()
+                        return .handled
+                    }
+                    if app.continuingNextPrompt {
+                        app.continuingNextPrompt = false
+                        return .handled
+                    }
+                    return .ignored
                 }
                 #if os(iOS)
                 .textInputAutocapitalization(.sentences)
@@ -130,7 +140,9 @@ struct PromptBar: View {
 
     private var placeholder: String {
         if app.selectedCommand != nil { return "Arguments (optional)" }
-        return app.session.isRunning ? "Tell Oak more, or queue a follow-up" : "Ask Oak or type / for skills"
+        if app.session.isRunning { return "Tell Oak more, or queue a follow-up" }
+        if app.continuingNextPrompt { return "Ask a follow-up…" }
+        return "Ask Oak, enter a URL, or type /"
     }
 
     private var hasInput: Bool {
@@ -297,6 +309,29 @@ private struct CommandChip: View {
         .foregroundStyle(.tint)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("commandChip")
+    }
+}
+
+/// Indicator that the next prompt will continue the previous conversation.
+private struct FollowUpChip: View {
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "arrow.turn.down.right").font(.caption2.weight(.semibold))
+            Text("Follow-up").font(.caption.weight(.semibold))
+            Button(action: remove) {
+                Image(systemName: "xmark.circle.fill").font(.caption)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Start a new task instead")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Color.accentColor.opacity(0.18), in: .capsule)
+        .foregroundStyle(.tint)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("followUpChip")
     }
 }
 

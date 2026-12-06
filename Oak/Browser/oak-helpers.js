@@ -20,13 +20,15 @@
   const fingerprints = new Map(); // ref -> { tag, role, name, context }
   let reresolved = [];
 
-  function refFor(el) {
+  function refFor(el, role, name) {
     let ref = refByElement.get(el);
     if (!ref) {
       ref = "e" + (nextRef++);
       refByElement.set(el, ref);
       elementByRef.set(ref, new WeakRef(el));
-      fingerprints.set(ref, fingerprint(el));
+      fingerprints.set(ref, fingerprint(el, role, name));
+    } else if (role !== undefined || name !== undefined) {
+      fingerprints.set(ref, fingerprint(el, role, name));
     }
     return ref;
   }
@@ -367,8 +369,7 @@
       if (options.viewportOnly && !inView && !LANDMARK_ROLES.has(role)) { return { depth, pointer }; }
       const name = accessibleName(el);
       if (role === "clickable" && !name) { return { depth, pointer }; }
-      const ref = refFor(el);
-      fingerprints.set(ref, fingerprint(el, role, name));
+      const ref = refFor(el, role, name);
       const item = {
         ref, role, name, depth,
         tag: el.tagName.toLowerCase(),
@@ -401,9 +402,15 @@
       }
     }
 
+    const SKIP_SVG_TAGS = new Set([
+      "PATH", "CIRCLE", "RECT", "LINE", "POLYGON", "POLYLINE", "ELLIPSE",
+      "DEFS", "CLIPPATH", "MASK", "LINEARGRADIENT", "RADIALGRADIENT", "STOP", "SYMBOL", "USE",
+    ]);
+
     function visit(el, depth, parentPointer) {
       const tag = el.tagName;
       if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEMPLATE" || tag === "HEAD") { return; }
+      if (SKIP_SVG_TAGS.has(tag.toUpperCase()) && !el.hasAttribute("role") && !el.hasAttribute("onclick")) { return; }
       const r = consider(el, depth, parentPointer);
       if (r.skip) { return; }
       if (el.shadowRoot) { walk(el.shadowRoot, r.depth, r.pointer); }
@@ -829,7 +836,7 @@
 
   function valueText(el) { return el.isContentEditable ? el.textContent : el.value; }
 
-  function type(ref, text, clearFirst) {
+  function type(ref, text, clearFirst, submit) {
     let el;
     if (ref) {
       const p = prepare({ ref });
@@ -858,7 +865,12 @@
       if (el.isContentEditable) { el.textContent = before + text; el.dispatchEvent(new InputEvent("input", { bubbles: true })); }
       else { nativeSetValue(el, before + text); }
     }
-    return { ok: true, method, target: describe(el) };
+    let effect = null;
+    if (submit) {
+      const pr = press({ key: "Enter", ctrl: false, alt: false, shift: false, meta: false });
+      effect = pr.effect || "pressed Enter";
+    }
+    return { ok: true, method, effect, target: describe(el) };
   }
 
   // The current value of a field (or the focused one), for checking what typing left (#50).
@@ -970,15 +982,32 @@
   // A cheap signature of the page used to detect "no effect" actions (#9 no-progress).
   function pageState() {
     const body = document.body;
+    const text = body ? body.innerText : "";
     const a = deepActiveElement();
     return {
       url: location.href,
       t: performance.now(),
       origin: performance.timeOrigin,
-      sig: (body ? body.innerText.length : 0) + ":" + document.getElementsByTagName("*").length + ":" +
-        (body ? hashString(body.innerText.slice(0, 20000)) : 0) + ":" + hashString(formValues()),
+      sig: text.length + ":" + document.getElementsByTagName("*").length + ":" +
+        (text ? hashString(text.slice(0, 20000)) : 0) + ":" + hashString(formValues()),
       focused: a && a !== document.body ? describe(a) : null,
     };
+  }
+
+  // Batched pre-action snapshot: marks DOM state for change diffing and returns pageState in one IPC.
+  function beginAction() {
+    markChanges();
+    return pageState();
+  }
+
+  // Batched post-action settle + diff: awaits quiet, then returns after-state, changes, and reresolved refs in one IPC.
+  async function finishAction(since, origin, beforeSig, idleMs, maxMs, maxChangeLines) {
+    const q = await quiet(since, origin, idleMs, maxMs);
+    const after = pageState();
+    const domChanged = beforeSig != null && after.sig !== beforeSig;
+    const changeLines = (domChanged && origin === after.origin) ? (changes(maxChangeLines) || []) : [];
+    const reresolvedRefs = takeReresolved();
+    return { quiet: q, after, changes: changeLines, reresolved: reresolvedRefs };
   }
 
   function formValues() {
@@ -1086,7 +1115,7 @@
       version: 1,
       refFor, resolve, rectOf, inViewport, accessibleName, implicitRole, isSecretField,
       deepActiveElement, deepQuery, snapshot, readText, checkAny, elementAtPoint, clip,
-      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, takeReresolved, fieldValue, frameState, describe,
+      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, takeReresolved, beginAction, finishAction, fieldValue, frameState, describe,
       secretTargetInfo, fillSecret, secretGuard,
     }),
     writable: false, configurable: false, enumerable: false,
