@@ -1,0 +1,15 @@
+{
+  "originHash" : "f7eabe1642cbc43868a121d7f2001904007ecc47d71dfd7ffdabfa6b54d3d953",
+  "pins" : [
+    {
+      "identity" : "enhancednavigation",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/katagaki/EnhancedNavigation",
+      "state" : {
+        "branch" : "main",
+        "revision" : "360a6a0d83db38ebc27cd3ef0779534691fd130b"
+      }
+    }
+  ],
+  "version" : 3
+}

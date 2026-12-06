@@ -16,6 +16,32 @@ struct OakApp: App {
         .defaultSize(width: 1100, height: 780)
         #endif
         .commands {
+            #if os(iOS)
+            CommandGroup(after: .newItem) {
+                Button("New Tab") { app.openNewTab() }
+                    .keyboardShortcut("t", modifiers: .command)
+                Button("Close Tab") { app.closeSelectedTab() }
+                    .keyboardShortcut("w", modifiers: .command)
+                Button(app.tabStore.isShowingTabSwitcher ? "Hide All Tabs" : "Show All Tabs") { app.toggleTabOverview() }
+                    .keyboardShortcut("\\", modifiers: [.command, .shift])
+                Button("Show Previous Tab") { app.selectAdjacentTab(-1) }
+                    .keyboardShortcut("[", modifiers: [.command, .shift])
+                Button("Show Next Tab") { app.selectAdjacentTab(1) }
+                    .keyboardShortcut("]", modifiers: [.command, .shift])
+            }
+            CommandGroup(after: .toolbar) {
+                let locked = app.session.isRunning
+                Button("Back") { Task { await app.browser.goBack() } }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .disabled(locked || !app.browser.canGoBack)
+                Button("Forward") { Task { await app.browser.goForward() } }
+                    .keyboardShortcut("]", modifiers: .command)
+                    .disabled(locked || !app.browser.canGoForward)
+                Button("Reload Page") { Task { await app.browser.reload() } }
+                    .keyboardShortcut("r", modifiers: .command)
+                    .disabled(locked)
+            }
+            #endif
             CommandGroup(after: .textEditing) {
                 Button("Focus Prompt Bar") { app.focusPrompt() }
                     .keyboardShortcut("l", modifiers: .command)

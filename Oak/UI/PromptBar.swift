@@ -8,6 +8,12 @@ import SwiftUI
 struct PromptBar: View {
     @Environment(AppModel.self) private var app
     @FocusState private var focused: Bool
+    /// False for the bars of tabs that aren't showing: every mounted tab has one, but only the
+    /// selected tab's takes focus and submits.
+    var isActive = true
+    /// Shown in place of the disabled Send button while there's nothing to send.
+    var idleAccessory: AnyView?
+    var layout: Layout = .bar
 
     var body: some View {
         @Bindable var app = app
@@ -15,16 +21,16 @@ struct PromptBar: View {
         HStack(alignment: .bottom, spacing: 8) {
             if let command = app.selectedCommand {
                 CommandChip(name: command) { app.clearCommand() }
-                    .frame(minHeight: Self.rowHeight)
+                    .frame(minHeight: metrics.rowHeight)
             } else if app.continuingNextPrompt && !app.session.isRunning {
                 FollowUpChip { app.continuingNextPrompt = false }
-                    .frame(minHeight: Self.rowHeight)
+                    .frame(minHeight: metrics.rowHeight)
             }
-            TextField(placeholder, text: $app.promptText, axis: Self.axis)
+            TextField(placeholder, text: $app.promptText, axis: metrics.axis)
                 .textFieldStyle(.plain)
-                .lineLimit(Self.lines)
-                .padding(.vertical, Self.textVerticalPadding)
-                .frame(minHeight: Self.rowHeight)
+                .lineLimit(metrics.lines)
+                .padding(.vertical, metrics.textVerticalPadding)
+                .frame(minHeight: metrics.rowHeight)
                 .focused($focused)
                 .submitLabel(.go)
                 .onSubmit { submit() }
@@ -61,7 +67,7 @@ struct PromptBar: View {
 
             if app.session.isRunning {
                 if hasInput {
-                    BarActionButton(systemImage: "arrow.up.circle.fill", label: "Send", size: Self.actionSize,
+                    BarActionButton(systemImage: "arrow.up.circle.fill", label: "Send", size: metrics.actionSize,
                                     action: { submit() })
                         .foregroundStyle(.white, .tint)
                         .contextMenu {
@@ -76,60 +82,85 @@ struct PromptBar: View {
                         .accessibilityAction(named: "Send After This Task") { submit(queue: true) }
                         .accessibilityIdentifier("submitButton")
                 }
-                BarActionButton(systemImage: "stop.circle.fill", label: "Stop", size: Self.actionSize,
+                BarActionButton(systemImage: "stop.circle.fill", label: "Stop", size: metrics.actionSize,
                                 action: { app.session.stop() })
                     .foregroundStyle(.white, .red)
                     .accessibilityIdentifier("stopButton")
+            } else if !hasInput, let idleAccessory {
+                idleAccessory
+                    .frame(width: metrics.actionSize, height: metrics.actionSize)
             } else {
-                BarActionButton(systemImage: "arrow.up.circle.fill", label: "Send", size: Self.actionSize,
+                BarActionButton(systemImage: "arrow.up.circle.fill", label: "Send", size: metrics.actionSize,
                                 action: { submit() })
                     .foregroundStyle(.white, .tint)
                     .disabled(!hasInput)
                     .accessibilityIdentifier("submitButton")
             }
         }
-        .padding(.vertical, Self.verticalInset)
-        .padding(.leading, Self.leadingInset)
-        .padding(.trailing, Self.trailingInset)
+        .padding(.vertical, metrics.verticalInset)
+        .padding(.leading, metrics.leadingInset)
+        .padding(.trailing, metrics.trailingInset)
         #if os(iOS)
         // A multi-line field inserts a newline on Return instead of calling onSubmit, so a
         // single typed newline means "submit". Pasted multi-line text keeps its newlines.
         .onChange(of: app.promptText) { old, new in
-            guard new.count == old.count + 1, new.filter({ $0 == "\n" }).count > old.filter({ $0 == "\n" }).count
+            guard isActive, new.count == old.count + 1, new.filter({ $0 == "\n" }).count > old.filter({ $0 == "\n" }).count
             else { return }
             app.promptText = old
             submit()
         }
         #endif
-        .onChange(of: focused) { _, f in app.promptIsFocused = f }
-        .onChange(of: app.promptFocusRequest) { _, _ in focused = true }
+        .onChange(of: focused) { _, f in if isActive { app.promptIsFocused = f } }
+        .onChange(of: app.promptFocusRequest) { _, _ in if isActive { focused = true } }
+        .onChange(of: app.promptIsFocused) { _, f in if !f, focused { focused = false } }
+        .onChange(of: isActive) { _, active in if !active { focused = false } }
+        // The toolbar field only exists while editing, so it takes focus as it appears.
+        .task {
+            guard layout == .toolbar else { return }
+            // Focus set while the toolbar is still settling its layout doesn't take; retry.
+            for _ in 0..<10 where !focused {
+                try? await Task.sleep(for: .milliseconds(100))
+                focused = true
+            }
+        }
+    }
+
+    enum Layout {
+        /// The iOS bottom bar (macOS: the window toolbar).
+        case bar
+        /// iPad: the single-line omnibox in the top toolbar, which draws its own capsule.
+        case toolbar
+    }
+
+    struct Metrics {
+        let actionSize: CGFloat
+        let trailingInset: CGFloat
+        let leadingInset: CGFloat
+        let verticalInset: CGFloat
+        let textVerticalPadding: CGFloat
+        let axis: Axis
+        let lines: ClosedRange<Int>
+        /// One line of the bar's content: the Send button's height.
+        var rowHeight: CGFloat { actionSize }
     }
 
     #if os(iOS)
     /// Send/stop fill most of the bar's height on iOS so they're easy to hit. The bar is 48pt
     /// tall on one line, so a 36pt button with 6pt insets sits the same distance from the
-    /// bottom and right edges (and the top, until the text wraps).
-    private static let actionSize: CGFloat = 36
-    private static let trailingInset: CGFloat = 6
-    private static let leadingInset: CGFloat = 16
-    private static let verticalInset: CGFloat = 6
-    /// One line of the bar's content: the Send button's height.
-    private static let rowHeight: CGFloat = actionSize
-    private static let textVerticalPadding: CGFloat = 4
-    /// Wraps and grows up to four lines, then scrolls.
-    private static let axis: Axis = .vertical
-    private static let lines = 1...4
+    /// bottom and right edges (and the top, until the text wraps). Wraps and grows up to four
+    /// lines, then scrolls.
+    private static let barMetrics = Metrics(actionSize: 36, trailingInset: 6, leadingInset: 16, verticalInset: 6,
+                                            textVerticalPadding: 4, axis: .vertical, lines: 1...4)
+    private static let toolbarMetrics = Metrics(actionSize: 28, trailingInset: 0, leadingInset: 0, verticalInset: 0,
+                                                textVerticalPadding: 0, axis: .horizontal, lines: 1...1)
     #else
-    private static let actionSize: CGFloat = 22
-    private static let trailingInset: CGFloat = 8
-    private static let leadingInset: CGFloat = 8
-    private static let verticalInset: CGFloat = 0
-    private static let rowHeight: CGFloat = actionSize
-    private static let textVerticalPadding: CGFloat = 0
     /// Single line: the field sits in the window toolbar.
-    private static let axis: Axis = .horizontal
-    private static let lines = 1...1
+    private static let barMetrics = Metrics(actionSize: 22, trailingInset: 8, leadingInset: 8, verticalInset: 0,
+                                            textVerticalPadding: 0, axis: .horizontal, lines: 1...1)
+    private static let toolbarMetrics = barMetrics
     #endif
+
+    private var metrics: Metrics { layout == .toolbar ? Self.toolbarMetrics : Self.barMetrics }
 
     private func moveSelection(_ delta: Int) -> KeyPress.Result {
         let count = app.slashSuggestions.count
@@ -191,42 +222,18 @@ private struct BarActionButton: View {
     }
 }
 
-/// Slash-command autocomplete next to the prompt bar (#13).
+/// Slash-command autocomplete next to the prompt bar (#13), with messages waiting for the agent
+/// and the prompt's error. On iPad the suggestions hang under the toolbar omnibox instead.
 struct SlashAutocompleteHost: View {
     @Environment(AppModel.self) private var app
+    var showsSuggestions = true
 
     var body: some View {
-        let suggestions = app.slashSuggestions
-        if !suggestions.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(suggestions.prefix(6).enumerated()), id: \.element.id) { i, s in
-                    Button { app.chooseSuggestion(s) } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: s.isBuiltin ? "command" : "puzzlepiece.extension")
-                                .foregroundStyle(.tint)
-                                .frame(width: 18)
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text("/" + s.name).font(.body.monospaced().weight(.medium))
-                                    if let hint = s.hint { Text(hint).font(.caption.monospaced()).foregroundStyle(.secondary) }
-                                }
-                                Text(s.description).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(i == app.suggestionIndex ? Color.accentColor.opacity(0.15) : .clear,
-                                    in: .rect(cornerRadius: 10))
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("suggestion-\(s.name)")
-                }
-            }
-            .padding(6)
-            .glassEffect(.regular, in: .rect(cornerRadius: 16))
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+        if showsSuggestions, !app.slashSuggestions.isEmpty {
+            SlashSuggestionList()
+                .padding(6)
+                .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                .transition(.move(edge: .bottom).combined(with: .opacity))
         }
         PendingMessages()
         if let error = app.promptError {
@@ -237,6 +244,40 @@ struct SlashAutocompleteHost: View {
                 .padding(.vertical, 4)
                 .glassEffect(.regular, in: .capsule)
                 .accessibilityIdentifier("promptError")
+        }
+    }
+}
+
+/// The slash-command suggestion rows.
+struct SlashSuggestionList: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(app.slashSuggestions.prefix(6).enumerated()), id: \.element.id) { i, s in
+                Button { app.chooseSuggestion(s) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: s.isBuiltin ? "command" : "puzzlepiece.extension")
+                            .foregroundStyle(.tint)
+                            .frame(width: 18)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text("/" + s.name).font(.body.monospaced().weight(.medium))
+                                if let hint = s.hint { Text(hint).font(.caption.monospaced()).foregroundStyle(.secondary) }
+                            }
+                            Text(s.description).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(i == app.suggestionIndex ? Color.accentColor.opacity(0.15) : .clear,
+                                in: .rect(cornerRadius: 10))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("suggestion-\(s.name)")
+            }
         }
     }
 }

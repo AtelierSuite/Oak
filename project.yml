@@ -6,6 +6,10 @@ options:
     macOS: "27.0"
   createIntermediateGroups: true
   developmentLanguage: en
+packages:
+  EnhancedNavigation:
+    url: https://github.com/katagaki/EnhancedNavigation
+    branch: main
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -22,6 +26,10 @@ targets:
     sources:
       - path: Oak
         type: syncedFolder
+    dependencies:
+      # iOS and iPadOS only: the package has no native macOS target.
+      - package: EnhancedNavigation
+        destinationFilters: [iOS]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tsubuzaki.Oak

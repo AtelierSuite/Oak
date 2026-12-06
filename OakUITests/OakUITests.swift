@@ -6,7 +6,7 @@ final class OakUITests: XCTestCase {
     }
 
     @MainActor
-    func testPromptSubmitShowsAnswerAndMenuSections() throws {
+    func testPromptSubmitShowsAnswerAndTabOverview() throws {
         let app = XCUIApplication()
         app.launch()
 
@@ -19,11 +19,17 @@ final class OakUITests: XCTestCase {
         let card = app.otherElements["answerCard"]
         XCTAssertTrue(card.waitForExistence(timeout: 10), "submitting calls AgentSession.start and shows an answer")
 
-        app.buttons["menuButton"].tap()
-        // Menu items surface as cells without their identifiers; match by label.
-        XCTAssertTrue(app.descendants(matching: .any)["Skills"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.descendants(matching: .any)["Settings"].firstMatch.exists)
-        XCTAssertTrue(app.descendants(matching: .any)["Reload"].firstMatch.exists)
+        #if os(iOS)
+        let tabs = app.buttons["tabsButton"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["backButton"].exists)
+        tabs.tap()
+        XCTAssertTrue(app.buttons["skillsButton"].waitForExistence(timeout: 5), "Skills is in the tab overview")
+        XCTAssertTrue(app.buttons["settingsButton"].exists, "Settings is in the tab overview")
+        #else
+        XCTAssertTrue(app.buttons["skillsButton"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Reload"].exists)
+        #endif
     }
 }
 
@@ -100,14 +106,26 @@ final class SkillsUITests: XCTestCase {
     }
 
     private func openSkills(_ app: XCUIApplication) {
-        app.buttons["menuButton"].tap()
-        let skills = app.descendants(matching: .any)["Skills"].firstMatch
+        #if os(iOS)
+        let tabs = app.buttons["tabsButton"]
+        // While the prompt is being edited it takes the whole bar; a tap on the page ends that.
+        if !tabs.exists { app.webViews.firstMatch.tap() }
+        XCTAssertTrue(tabs.waitForExistence(timeout: 5))
+        tabs.tap()
+        #endif
+        let skills = app.buttons["skillsButton"]
         XCTAssertTrue(skills.waitForExistence(timeout: 5))
         skills.tap()
     }
 
     private func closeMenu(_ app: XCUIApplication) {
         app.buttons["menuDone"].firstMatch.tap()
+        #if os(iOS)
+        // Back from the tab overview to the page.
+        let done = app.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 3) { done.tap() }
+        _ = promptField(app).waitForExistence(timeout: 5)
+        #endif
     }
 
     /// #13: import the sample skill, see it listed, toggle it off (gone from autocomplete),
