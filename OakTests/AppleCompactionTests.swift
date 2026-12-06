@@ -152,7 +152,7 @@ struct AppleCompactionTests {
         #expect(fake.prompts.withLock { $0[1] }.contains("snapshot"))
     }
 
-    @Test func overflowWithoutProgressStillEscalates() async {
+    @Test func overflowWithoutProgressIsThrown() async {
         let fake = FakeSessions()
         await #expect(throws: ProviderError.contextOverflow) {
             try await Self.run(Self.onDevice, fake: fake) { _, _, _ in throw ProviderError.contextOverflow }

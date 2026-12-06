@@ -1,10 +1,9 @@
 import Foundation
 
-/// Keeps Apple Intelligence requests inside the model's context window.
+/// Keeps Private Cloud Compute requests inside the model's context window.
 ///
 /// Foundation Models runs the whole tool loop inside one `LanguageModelSession`, and its
-/// transcript grows with every tool call and output. The on-device window is small (~4K tokens),
-/// so a long task used to overflow and escalate to Claude. Instead:
+/// transcript grows with every tool call and output, so a long task would overflow. Instead:
 ///
 /// 1. The prompt is a recap built to fit a token budget: the task, the newest step in detail,
 ///    recent steps on one line each, older steps as bare calls, the oldest dropped.

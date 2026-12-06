@@ -1,7 +1,6 @@
 ---
 name: hello-oak
 description: A friendly first skill. Opens example.com and reports the page heading.
-model: auto
 arguments: "<optional greeting>"
 ---
 # Hello, Oak

@@ -2,14 +2,9 @@ import Foundation
 
 /// A user-installed skill (Agent Skills format: `SKILL.md` + optional files) (#12).
 nonisolated struct Skill: Identifiable, Hashable, Sendable, Codable {
-    enum ModelPreference: String, Codable, Sendable, CaseIterable {
-        case auto, apple, claude
-    }
-
     var name: String
     var description: String
     var allowedDomains: [String]
-    var model: ModelPreference
     var argumentsHint: String?
     /// The SKILL.md body without frontmatter.
     var body: String
@@ -65,7 +60,6 @@ nonisolated enum SkillParser {
         var name: String
         var description: String
         var allowedDomains: [String]
-        var model: Skill.ModelPreference
         var argumentsHint: String?
         var body: String
     }
@@ -85,10 +79,9 @@ nonisolated enum SkillParser {
         try validate(name: name)
         guard let description = fields["description"]?.scalar, !description.isEmpty else { throw SkillError.missingField("description") }
         guard description.count <= 1024 else { throw SkillError.descriptionTooLong(description.count) }
-        let model = fields["model"]?.scalar.flatMap { Skill.ModelPreference(rawValue: $0.lowercased()) } ?? .auto
         let domains = (fields["allowed-domains"]?.list ?? fields["allowed-domains"]?.scalar.map { [$0] } ?? [])
             .map { $0.lowercased() }.filter { !$0.isEmpty }
-        return Parsed(name: name, description: description, allowedDomains: domains, model: model,
+        return Parsed(name: name, description: description, allowedDomains: domains,
                       argumentsHint: fields["arguments"]?.scalar, body: body)
     }
 

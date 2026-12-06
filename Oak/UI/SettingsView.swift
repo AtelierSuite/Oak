@@ -46,7 +46,7 @@ private struct ModelSection: View {
     var body: some View {
         @Bindable var settings = app.settings
         Section {
-            Picker("Primary model", selection: $settings.primaryModel) {
+            Picker("Model", selection: $settings.primaryModel) {
                 ForEach(PrimaryModel.allCases) { m in
                     Text(m.title).tag(m)
                 }
@@ -58,19 +58,14 @@ private struct ModelSection: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            Picker("Escalation to Claude", selection: $settings.escalationPolicy) {
-                ForEach(EscalationPolicy.allCases) { Text($0.title).tag($0) }
-            }
         } header: {
             Text("Model")
         } footer: {
-            Text("Oak starts tasks on the primary model. When Apple's model can't finish a task, Oak can hand it to Claude.")
+            Text("Every task runs on this model only. Oak never switches models during a task.")
         }
         .task(id: app.settings.secretsVersion) {
             availability = [
-                .appleAutomatic: AppleProvider.availability(.onDevice),
-                .appleOnDevice: AppleProvider.availability(.onDevice),
-                .applePrivateCloud: AppleProvider.availability(.privateCloud),
+                .applePrivateCloud: AppleProvider.availability(),
                 .claude: app.settings.hasClaudeAPIKey ? .available : .unavailable(reason: "Add an API key below."),
             ]
         }
@@ -87,7 +82,7 @@ private struct ClaudeSection: View {
 
     var body: some View {
         @Bindable var settings = app.settings
-        let usesClaude = settings.primaryModel == .claude || settings.escalationPolicy != .never
+        let usesClaude = settings.primaryModel == .claude
         Section {
             TextField("Endpoint", text: $settings.claudeEndpoint)
                 .autocorrectionDisabled()
@@ -210,7 +205,7 @@ private struct PrivacySection: View {
             Text("Privacy")
         } footer: {
             Text("""
-            With Apple Intelligence, tasks run on this device (or on Apple's Private Cloud Compute when available). \
+            With Private Cloud Compute, tasks run on Apple's Private Cloud Compute servers. \
             With Claude, your prompt, page snapshots, page text and screenshots for the task are sent to the Claude \
             endpoint above. Passwords and codes you enter in Oak's secure form are never sent to any model. \
             Cookies and site data are never sent.

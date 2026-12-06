@@ -14,7 +14,7 @@ final class AppModel {
     let secrets: SecretVault
     /// Hands the page to the user and takes it back (#10).
     let handoff: HandoffCoordinator
-    /// Picks Apple or Claude per task and handles escalation (#9).
+    /// Picks the model tasks run on: Private Cloud Compute or Claude (#9).
     var router: ModelRouter
 
     /// Text in the prompt bar (the arguments, when a command chip is selected).
@@ -52,9 +52,6 @@ final class AppModel {
         session.registry.gates.append(SecretTools.gate(app: self))
         session.registry.gates.append(Guardrails.clickGate(app: self))
         handoff.onWaitingChanged = { [weak session] waiting in session?.setWaitingForUser(waiting) }
-        router.askUser = { [weak session] reason, host in
-            await session?.askToEscalate(reason, host: host) ?? .cancel
-        }
         arbiter.attach(browser)
     }
 
@@ -78,8 +75,7 @@ final class AppModel {
             session.finalAnswer = "⚠️ No enabled skill named \(name)."
             return
         }
-        session.start(prompt: SkillStore.invocationMessage(skill, arguments: arguments), skill: skill,
-                      forceClaude: skill.model == .claude ? .skillRequiresClaude : nil)
+        session.start(prompt: SkillStore.invocationMessage(skill, arguments: arguments), skill: skill)
     }
 
     /// Imports a skill opened with Oak ("Open in Oak", share sheet, drag and drop).
@@ -110,7 +106,7 @@ final class AppModel {
             SlashSuggestion(name: $0.name, description: $0.description, hint: $0.argumentsHint, isBuiltin: false)
         }
         let builtins = SlashCommand.Builtin.allCases.map {
-            SlashSuggestion(name: $0.rawValue, description: $0.summary, hint: $0 == .claude ? "<prompt>" : nil, isBuiltin: true)
+            SlashSuggestion(name: $0.rawValue, description: $0.summary, hint: nil, isBuiltin: true)
         }
         var scored: [(SlashSuggestion, Int)] = []
         for s in skillRows + builtins {
@@ -204,9 +200,6 @@ final class AppModel {
         switch command {
         case .plain(let p) where p.isEmpty:
             return
-        case .builtin(.claude, let args) where args.isEmpty:
-            promptError = "Type a prompt after /claude."
-            return
         case .unknown(let name):
             promptError = "No skill named \(name)."
             return
@@ -240,8 +233,6 @@ final class AppModel {
         switch command {
         case .plain(let p): session.start(prompt: p, continuing: continuing)
         case .skill(let name, let args): runSkill(name, arguments: args)
-        case .builtin(.claude, let args):
-            session.start(prompt: args, skill: nil, forceClaude: .userRequested, continuing: continuing)
         case .builtin(.stop, _), .unknown: break
         }
     }

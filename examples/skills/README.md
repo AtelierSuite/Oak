@@ -9,7 +9,6 @@ also works. See [`hello-oak`](hello-oak/SKILL.md).
 name: order-groceries                 # required: lowercase letters, digits, hyphens; becomes /order-groceries
 description: Re-order my usual groceries on shop.example.com   # required, ≤ 1024 characters
 allowed-domains: [shop.example.com]   # optional: navigation outside these domains is blocked
-model: auto                           # optional: auto | apple | claude
 arguments: "<item list>"              # optional: hint shown in autocomplete
 ---
 # Instructions for the agent…
