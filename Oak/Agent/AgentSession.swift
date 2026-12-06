@@ -91,7 +91,9 @@ final class AgentSession {
     private(set) var pendingSteering: [String] = []
 
     /// Observed running flag (`task` itself is `@ObservationIgnored`, so views observe this).
-    private(set) var isRunning = false
+    private(set) var isRunning = false {
+        didSet { if isRunning != oldValue { ScreenAwake.set(isRunning) } }
+    }
 
     init(registry: ToolRegistry? = nil) {
         self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all() + [HandoffTools.requestUserAction, SecretTools.requestSecret, SkillTools.loadSkill])
