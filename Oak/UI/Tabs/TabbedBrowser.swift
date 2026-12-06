@@ -1,0 +1,337 @@
+#if os(iOS)
+import EnhancedNavigation
+import SwiftUI
+
+/// iOS and iPadOS: every tab is a web view; the tab overview zooms out of the page
+/// (EnhancedNavigation). On iPhone each tab has a bottom bar with the prompt as its omnibox; on
+/// iPad a Safari-style toolbar and tab strip sit at the top, and the prompt opens in the
+/// toolbar's omnibox. The selected tab is the one the agent works in.
+struct TabbedBrowser: View {
+    @Environment(AppModel.self) private var app
+
+    /// Matches `AdaptiveTabContainer`, which picks its wide layout by idiom.
+    static var usesWideLayout: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    var body: some View {
+        let store = app.tabStore
+        Group {
+            if Self.usesWideLayout {
+                AdaptiveTabContainer(store: store, cardCornerRadius: TabSwitcherCardMetrics.cornerRadius) {
+                    BrowserTabOverview()
+                } page: { _ in
+                    tabs
+                } tabLabel: { tab in
+                    Text(tab.pageIdentity?.label ?? tab.root.url?.host() ?? "New Tab")
+                }
+                .tabOmniboxEditing(isEditing: Bindable(app).omniboxEditing) {
+                    PromptBar(layout: .toolbar)
+                }
+                .tabOmniboxPopup(isPresented: !app.slashSuggestions.isEmpty, maxHeight: 360) {
+                    SlashSuggestionList()
+                        .padding(6)
+                }
+            } else {
+                TabZoomContainer(store: store, cardCornerRadius: TabSwitcherCardMetrics.cornerRadius) {
+                    BrowserTabOverview()
+                } page: { _ in
+                    tabs
+                        // The bar adds the home indicator's inset itself; seen here too, it's
+                        // counted twice.
+                        .ignoresSafeArea(.container, edges: .bottom)
+                }
+                .ignoresSafeArea(.container, edges: .bottom)
+            }
+        }
+        .onTabSelectionChange(in: store) { _, newTabID in
+            // The agent works in the selected tab: while it does, the tab strip and toolbar
+            // (which don't know about it) can't move the selection away.
+            if !app.canChangeTabs, let agentTab = app.browser.webView.tabKey, agentTab != newTabID {
+                store.select(agentTab)
+                return
+            }
+            app.attachTabs().showSelectedTab()
+        }
+        .onAppear { app.attachTabs().showSelectedTab() }
+    }
+
+    private var tabs: some View {
+        LiveTabStack(store: app.tabStore) { tab in
+            BrowserTabPage(tabID: tab.id)
+        }
+    }
+}
+
+/// The tab overview, with Skills and Settings in its top bar.
+private struct BrowserTabOverview: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        TabSwitcher(store: app.tabStore, placeholderIcon: .systemImage("globe"),
+                    rebuildingPath: { _, _ in false }) { tab in
+            Text(tab.pageIdentity?.label ?? tab.root.url?.host() ?? "New Tab")
+                .lineLimit(1)
+        } topTrailingItem: {
+            HStack(spacing: 4) {
+                Button("Skills", systemImage: "puzzlepiece.extension") { app.presentedSheet = .skills }
+                    .accessibilityIdentifier("skillsButton")
+                Button("Settings", systemImage: "gearshape") { app.presentedSheet = .settings }
+                    .accessibilityIdentifier("settingsButton")
+            }
+            .labelStyle(.iconOnly)
+        }
+    }
+}
+
+/// One tab: its web view under the agent's top bar, with the tab's bottom bar on iPhone. On iPad
+/// the page's items (Forward, Reload, Share) go to the top toolbar instead.
+private struct BrowserTabPage: View {
+    @Environment(AppModel.self) private var app
+    let tabID: UUID
+
+    var body: some View {
+        let stack = NavigationStack(path: app.tabStore.pathBinding(for: tabID)) {
+            BrowserTabContent(tabID: tabID)
+        }
+        if TabbedBrowser.usesWideLayout {
+            stack.registersTabBarItems(for: tabID, in: app.tabStore)
+        } else {
+            stack.tabBottomBar(for: tabID, in: app.tabStore) { items in
+                BrowserBottomBar(tabID: tabID, items: items)
+            }
+        }
+    }
+}
+
+private struct BrowserTabContent: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var stepsExpanded = false
+    let tabID: UUID
+
+    var body: some View {
+        let webView = app.browser.tab(forKey: tabID)
+        // The tab the agent and the browser state (progress, dialogs, answer) belong to.
+        let isActive = webView != nil && app.browser.webView === webView
+        ZStack(alignment: .bottom) {
+            Group {
+                if let webView {
+                    WebViewContainer(active: webView)
+                        .accessibilityIdentifier("webView")
+                } else {
+                    Color(uiColor: .systemBackground)
+                }
+            }
+            .ignoresSafeArea()
+
+            if isActive, app.promptIsFocused {
+                // A tap on the page ends editing, as in Safari.
+                Color.clear
+                    .contentShape(.rect)
+                    .ignoresSafeArea()
+                    .onTapGesture { app.endPromptEditing() }
+                    .accessibilityHidden(true)
+            }
+
+            if isActive {
+                LoadingBar(progress: app.browser.estimatedProgress, isLoading: app.browser.isLoading)
+                    .frame(maxHeight: .infinity, alignment: .top)
+
+                ControlOverlay()
+
+                VStack(spacing: 8) {
+                    SlashAutocompleteHost(showsSuggestions: !TabbedBrowser.usesWideLayout)
+                    if app.session.finalAnswer != nil {
+                        AnswerCard(markdown: app.session.finalAnswer ?? "",
+                                   canFollowUp: !app.session.isRunning && !app.session.conversation.messages.isEmpty,
+                                   onFollowUp: { app.beginFollowUp() },
+                                   onShowSteps: { stepsExpanded = true },
+                                   onDismiss: { app.session.finalAnswer = nil })
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+                .frame(maxWidth: 720)
+                .animation(.snappy, value: app.session.finalAnswer)
+            }
+        }
+        // Everything the bars, status bar, home indicator and keyboard cover (the web view
+        // itself ignores the safe area to draw under them).
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets in
+            guard isActive else { return }
+            let ltr = layoutDirection == .leftToRight
+            app.browser.setObscuredInsets(top: insets.top,
+                                          left: ltr ? insets.leading : insets.trailing,
+                                          bottom: insets.bottom,
+                                          right: ltr ? insets.trailing : insets.leading)
+        }
+        .safeAreaBar(edge: .top) {
+            if isActive {
+                AgentTopBar(isExpanded: $stepsExpanded,
+                            padding: EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+                    .frame(maxWidth: 640)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .toolbar(.hidden, for: .navigationBar)
+        .tabOmniboxAccessory(isEnabled: shareURL(webView) != nil) {
+            if let url = shareURL(webView) {
+                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    .disabled(app.session.isRunning)
+                    .accessibilityIdentifier("shareButton")
+            }
+        }
+        .tabBottomBarItem(.leading, isEnabled: TabbedBrowser.usesWideLayout) {
+            Button("Forward", systemImage: "chevron.forward") { Task { await app.browser.goForward() } }
+                .disabled(!isActive || !app.browser.canGoForward || app.session.isRunning)
+                .accessibilityIdentifier("forwardButton")
+        }
+        .tabBottomBarItem(.trailing, isEnabled: TabbedBrowser.usesWideLayout) {
+            Button("Reload", systemImage: "arrow.clockwise") { Task { await app.browser.reload() } }
+                .disabled(!isActive || app.session.isRunning)
+                .accessibilityIdentifier("reloadButton")
+        }
+        .tabPage(pathToken: String?.none)
+        .task(id: tabID) { app.attachTabs().materialize(tabID) }
+    }
+
+    private func shareURL(_ webView: OakWebView?) -> URL? {
+        guard let url = webView?.url, url.scheme == "https" || url.scheme == "http" else { return nil }
+        return url
+    }
+}
+
+/// A tab's bar: Back (hold for Forward and Reload), the prompt field as the omnibox (swipe it
+/// to change tabs, or up for the overview), and Tabs (hold for New Tab and Close Tab). While
+/// the field is being edited it takes the whole bar.
+private struct BrowserBottomBar: View {
+    @Environment(AppModel.self) private var app
+    let tabID: UUID
+    let items: TabBottomBarItems
+    @State private var keyboardShown = false
+
+    private static let height = TabBottomBarMetrics.itemHeight
+    private static let keyboardGap: CGFloat = 14
+
+    var body: some View {
+        let isSelected = app.tabStore.selectedTabID == tabID
+        let isEditing = isSelected && app.promptIsFocused
+        GlassEffectContainer(spacing: TabBottomBarMetrics.itemSpacing) {
+            // The field grows upward as text wraps; the buttons stay level with its last line.
+            HStack(alignment: .bottom, spacing: TabBottomBarMetrics.itemSpacing) {
+                if !isEditing {
+                    backButton(isSelected: isSelected)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
+                omnibox(isSelected: isSelected, isEditing: isEditing)
+                if !isEditing {
+                    tabsButton
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy, value: isEditing)
+        }
+        .frame(maxWidth: 640)
+        .padding(.bottom, keyboardShown ? Self.keyboardGap : 0)
+        .frame(maxWidth: .infinity)
+        .modifier(WebScrollEdge(webView: app.browser.tab(forKey: tabID)))
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardShown = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardShown = false
+        }
+    }
+
+    private func omnibox(isSelected: Bool, isEditing: Bool) -> some View {
+        PromptBar(isActive: isSelected,
+                  idleAccessory: items.hasOmniboxAccessory && !isEditing ? AnyView(items.omniboxAccessory) : nil)
+            .frame(maxWidth: .infinity, minHeight: Self.height)
+            // The text field only responds on its own line of text; a tap anywhere else in
+            // the capsule focuses it too. Behind the content so the field and Send keep theirs.
+            .background {
+                Color.clear
+                    .contentShape(.rect)
+                    .onTapGesture { app.focusPrompt() }
+            }
+            // A capsule on one line, a rounded rectangle once the text wraps. Not interactive:
+            // interactive glass takes touches meant for menus that open over it.
+            .glassEffect(.regular, in: .rect(cornerRadius: Self.height / 2))
+            .tabSwitchingGesture(for: tabID, in: app.tabStore, isEnabled: !isEditing && app.canChangeTabs)
+    }
+
+    private func backButton(isSelected: Bool) -> some View {
+        let locked = app.session.isRunning || !isSelected
+        return Menu {
+            Button("Forward", systemImage: "chevron.forward") { Task { await app.browser.goForward() } }
+                .disabled(!app.browser.canGoForward || locked)
+            Button("Reload", systemImage: "arrow.clockwise") { Task { await app.browser.reload() } }
+                .disabled(locked)
+        } label: {
+            Image(systemName: "chevron.backward")
+                .frame(width: Self.height, height: Self.height)
+                .contentShape(.circle)
+        } primaryAction: {
+            Task { await app.browser.goBack() }
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .font(.system(size: TabBottomBarMetrics.symbolSize, weight: .medium))
+        .foregroundStyle(.primary)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .disabled(locked || !app.browser.canGoBack)
+        .accessibilityLabel("Back")
+        .accessibilityIdentifier("backButton")
+    }
+
+    private var tabsButton: some View {
+        Menu {
+            Button("New Tab", systemImage: "plus.square.on.square") { app.openNewTab() }
+            Button("Close Tab", systemImage: "xmark", role: .destructive) { app.closeSelectedTab() }
+                .disabled(!app.tabStore.canCloseTabs)
+        } label: {
+            TabCountLabel(count: app.tabStore.tabs.count)
+                .frame(width: Self.height, height: Self.height)
+                .contentShape(.circle)
+        } primaryAction: {
+            app.toggleTabOverview()
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .disabled(!app.canChangeTabs)
+        .accessibilityLabel("Tabs")
+        .accessibilityIdentifier("tabsButton")
+    }
+}
+
+private struct TabCountLabel: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.system(size: 13, weight: .bold))
+            .minimumScaleFactor(0.6)
+            .frame(width: 24, height: 24)
+            .overlay {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(lineWidth: 1.8)
+            }
+    }
+}
+
+/// `safeAreaBar` only blurs SwiftUI scroll views; opt the tab's web view in.
+private struct WebScrollEdge: ViewModifier {
+    let webView: OakWebView?
+
+    func body(content: Content) -> some View {
+        if let webView {
+            content.scrollEdgeEffect(over: webView.scrollView, edge: .bottom)
+        } else {
+            content
+        }
+    }
+}
+#endif

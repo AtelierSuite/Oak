@@ -49,6 +49,15 @@ enum BrowserError: Error, LocalizedError {
     }
 }
 
+/// Hears about tabs the engine opens, closes, activates or navigates, so a tab UI can follow.
+@MainActor
+protocol BrowserTabObserver: AnyObject {
+    func browserOpenedTab(_ tab: OakWebView)
+    func browserClosedTab(_ tab: OakWebView)
+    func browserActivatedTab(_ tab: OakWebView)
+    func browserTabPageChanged(_ tab: OakWebView)
+}
+
 /// Owns the `WKWebView` and exposes navigation, page observation and JavaScript (#4).
 @MainActor
 @Observable
@@ -83,6 +92,7 @@ final class BrowserEngine: NSObject {
     static let maxTabs = 8
     /// Called when the active tab changes (tests host the active web view with it).
     @ObservationIgnored var onActiveTabChange: ((OakWebView) -> Void)?
+    @ObservationIgnored weak var tabObserver: (any BrowserTabObserver)?
     @ObservationIgnored private let configuration: WKWebViewConfiguration
     @ObservationIgnored private var tabIDs: [ObjectIdentifier: Int] = [:]
     @ObservationIgnored private var openers: [ObjectIdentifier: ObjectIdentifier] = [:]
@@ -209,17 +219,68 @@ final class BrowserEngine: NSObject {
         tabIDs[key] = nextTabID
         nextTabID += 1
         if let opener { openers[key] = ObjectIdentifier(opener) }
-        func observe<V>(_ kp: KeyPath<OakWebView, V>) -> NSKeyValueObservation {
+        func observe<V>(_ kp: KeyPath<OakWebView, V>, page: Bool = false) -> NSKeyValueObservation {
             tab.observe(kp, options: [.new]) { [weak self] changed, _ in
                 MainActor.assumeIsolated {
-                    guard let self, changed === self.webView else { return }
+                    guard let self else { return }
+                    if page { self.tabObserver?.browserTabPageChanged(changed) }
+                    guard changed === self.webView else { return }
                     self.syncState()
                 }
             }
         }
-        tabObservations[key] = [observe(\.url), observe(\.title), observe(\.isLoading),
-                                observe(\.estimatedProgress), observe(\.canGoBack), observe(\.canGoForward)]
+        tabObservations[key] = [observe(\.url, page: true), observe(\.title, page: true), observe(\.isLoading),
+                                observe(\.estimatedProgress), observe(\.canGoBack, page: true), observe(\.canGoForward)]
+        if let obscuredInsets { applyObscuredInsets(obscuredInsets, to: tab) }
         tabs.append(tab)
+    }
+
+    // MARK: Tab UI
+
+    /// The tab the tab UI knows as `key`, if it has been created.
+    func tab(forKey key: UUID) -> OakWebView? {
+        tabs.first { $0.tabKey == key }
+    }
+
+    /// The tab UI's tab `key`, created (in the background) and loaded with `url`, or the
+    /// welcome page, if it doesn't exist yet. Not limited by `maxTabs`: the user opened it.
+    @discardableResult
+    func materializeTab(key: UUID, url: URL?) -> OakWebView {
+        if let tab = tab(forKey: key) { return tab }
+        let tab = Self.makeWebView(configuration)
+        tab.tabKey = key
+        addTab(tab, opener: nil)
+        load(url, in: tab)
+        return tab
+    }
+
+    /// Gives the first tab, created before the tab UI was set up, its key and page.
+    func adoptInitialTab(key: UUID, url: URL?) {
+        guard let tab = tabs.first, tab.tabKey == nil else { return }
+        tab.tabKey = key
+        load(url, in: tab)
+    }
+
+    @discardableResult
+    func activateTab(key: UUID) -> Bool {
+        guard let i = tabs.firstIndex(where: { $0.tabKey == key }) else { return false }
+        if i != activeTabIndex { activate(index: i) }
+        return true
+    }
+
+    @discardableResult
+    func closeTab(key: UUID) -> Bool {
+        guard let tab = tab(forKey: key) else { return false }
+        return closeTab(id: tabID(tab))
+    }
+
+    private func load(_ url: URL?, in tab: OakWebView) {
+        if let url {
+            tab.load(URLRequest(url: url))
+        } else if let welcome = Bundle.main.url(forResource: "welcome", withExtension: "html"),
+                  let html = try? String(contentsOf: welcome, encoding: .utf8) {
+            tab.loadHTMLString(html, baseURL: Self.welcomeURL)
+        }
     }
 
     /// Makes the tab with `id` the active one.
@@ -237,6 +298,7 @@ final class BrowserEngine: NSObject {
         if let i = obscuredInsets { applyObscuredInsets(i, to: webView) }
         syncState()
         onActiveTabChange?(webView)
+        tabObserver?.browserActivatedTab(webView)
     }
 
     /// Opens a new tab and makes it active. Returns nil at the tab limit.
@@ -244,6 +306,7 @@ final class BrowserEngine: NSObject {
         guard tabs.count < Self.maxTabs else { return nil }
         let tab = Self.makeWebView(configuration)
         addTab(tab, opener: nil)
+        tabObserver?.browserOpenedTab(tab)
         activate(index: tabs.count - 1)
         return tab
     }
@@ -271,13 +334,17 @@ final class BrowserEngine: NSObject {
         } else if i < activeTabIndex {
             activeTabIndex -= 1
         }
+        tabObserver?.browserClosedTab(tab)
         return true
     }
 
     /// Locks or unlocks user input on every tab (#6).
     func setUserInputLocked(_ locked: Bool) {
         isUserInputLocked = locked
-        for tab in tabs { tab.isUserInputLocked = locked }
+        for tab in tabs {
+            tab.isUserInputLocked = locked
+            tabObserver?.browserTabPageChanged(tab)
+        }
     }
 
     /// Tells WebKit which edges of the view the system and Oak's bars cover, so pages lay out
@@ -286,7 +353,7 @@ final class BrowserEngine: NSObject {
     /// own safe-area insets at zero; these come from SwiftUI's safe area instead.
     func setObscuredInsets(top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) {
         obscuredInsets = (top, left, bottom, right)
-        applyObscuredInsets((top, left, bottom, right), to: webView)
+        for tab in tabs { applyObscuredInsets((top, left, bottom, right), to: tab) }
     }
 
     private func applyObscuredInsets(_ i: (top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat), to webView: OakWebView) {
@@ -555,17 +622,26 @@ extension BrowserEngine: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        #if os(iOS)
+        webView.scrollView.refreshControl?.endRefreshing()
+        #endif
         guard webView === self.webView else { return }
         events.publish(.finished(webView.url))
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+        #if os(iOS)
+        webView.scrollView.refreshControl?.endRefreshing()
+        #endif
         guard webView === self.webView else { return }
         publishFailure(error, url: webView.url)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                  withError error: any Error) {
+        #if os(iOS)
+        webView.scrollView.refreshControl?.endRefreshing()
+        #endif
         guard webView === self.webView else { return }
         publishFailure(error, url: webView.url)
     }
@@ -600,6 +676,7 @@ extension BrowserEngine: WKUIDelegate {
         }
         let popup = Self.makeWebView(configuration)
         addTab(popup, opener: opener)
+        tabObserver?.browserOpenedTab(popup)
         activate(index: tabs.count - 1)
         return popup
     }

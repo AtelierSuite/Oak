@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if os(iOS)
+import EnhancedNavigation
+#endif
 
 /// App-wide state, injected through the SwiftUI environment.
 @MainActor
@@ -27,14 +30,74 @@ final class AppModel {
     var promptError: String?
     /// The highlighted autocomplete row (keyboard navigation on Mac).
     var suggestionIndex = 0
-    /// The sheet opened from the ⋯ menu (Skills or Settings).
+    /// The open Skills or Settings sheet.
     var presentedSheet: MenuSheet?
     /// Whether the prompt bar has keyboard focus.
-    var promptIsFocused = false
+    var promptIsFocused = false {
+        didSet {
+            #if os(iOS)
+            if oldValue, !promptIsFocused { omniboxEditing = false }
+            #endif
+        }
+    }
     /// When true, the next submitted prompt continues the previous conversation instead of starting fresh.
     var continuingNextPrompt = false
     /// Incremented to ask the prompt bar to take focus (⌘L, "Run" on a skill).
     private(set) var promptFocusRequest = 0
+
+    #if os(iOS)
+    /// The tab UI's tabs (EnhancedNavigation); each maps to one of `browser`'s web views.
+    let tabStore = BrowserTabStore.restoredForOak()
+    @ObservationIgnored private var tabSync: BrowserTabSync?
+
+    /// Connects the tab UI to the browser, once, when the browser screen first appears.
+    @discardableResult
+    func attachTabs() -> BrowserTabSync {
+        if let tabSync { return tabSync }
+        let sync = BrowserTabSync(store: tabStore, browser: browser)
+        tabSync = sync
+        tabStore.loadPersistedSnapshots()
+        return sync
+    }
+
+    /// iPad: the toolbar omnibox shows the prompt field instead of the page title.
+    var omniboxEditing = false {
+        didSet { if oldValue, !omniboxEditing { promptIsFocused = false } }
+    }
+
+    func endPromptEditing() {
+        promptIsFocused = false
+        omniboxEditing = false
+    }
+
+    /// Tabs stay put while the agent works: it acts on the selected tab.
+    var canChangeTabs: Bool { !session.isRunning }
+
+    func openNewTab() {
+        guard canChangeTabs else { return }
+        if tabStore.isShowingTabSwitcher { tabStore.hideTabSwitcher() }
+        tabStore.openTab()
+    }
+
+    func closeSelectedTab() {
+        guard canChangeTabs, tabStore.canCloseTabs else { return }
+        tabStore.close(tabStore.selectedTabID)
+    }
+
+    func selectAdjacentTab(_ offset: Int) {
+        guard canChangeTabs, !tabStore.isShowingTabSwitcher else { return }
+        tabStore.selectAdjacentTab(offset: offset)
+    }
+
+    func toggleTabOverview() {
+        if tabStore.isShowingTabSwitcher {
+            tabStore.hideTabSwitcher()
+        } else if canChangeTabs {
+            endPromptEditing()
+            tabStore.showTabSwitcher()
+        }
+    }
+    #endif
 
     init(settings: SettingsStore = SettingsStore(),
          browser: BrowserEngine = BrowserEngine(),
@@ -188,6 +251,10 @@ final class AppModel {
             promptText = ""
             promptError = nil
             session.finalAnswer = nil
+            promptIsFocused = false
+            #if os(iOS)
+            omniboxEditing = false
+            #endif
             Task { _ = try? await browser.navigate(to: url.absoluteString) }
             return
         }
@@ -259,6 +326,9 @@ final class AppModel {
 
     func focusPrompt(prefill: String? = nil) {
         if let prefill { promptText = prefill }
+        #if os(iOS)
+        if TabbedBrowser.usesWideLayout { omniboxEditing = true }
+        #endif
         promptFocusRequest += 1
     }
 }

@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		6BF9354EE28ABB4B59A9E051 /* EnhancedNavigation in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, ); productRef = E6E339AA521F9CD73DFB37DD /* EnhancedNavigation */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		8BAC2127C583B49DDB260159 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -58,6 +62,17 @@
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		0734BD8AAA02C126BE8166E5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6BF9354EE28ABB4B59A9E051 /* EnhancedNavigation in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		4D1B4FE5542163CFB6A40F76 = {
@@ -133,6 +148,7 @@
 			buildPhases = (
 				50E29146CD3C55586456DD9D /* Sources */,
 				62CDF9D7636FF393DC9EEDC1 /* Resources */,
+				0734BD8AAA02C126BE8166E5 /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -143,6 +159,7 @@
 			);
 			name = Oak;
 			packageProductDependencies = (
+				E6E339AA521F9CD73DFB37DD /* EnhancedNavigation */,
 			);
 			productName = Oak;
 			productReference = 03D90651E33152E3C952CE1D /* Oak.app */;
@@ -155,7 +172,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					65A3406A257DA2D6DB99007E = {
 						DevelopmentTeam = YYM4Z6MU8F;
@@ -181,6 +198,9 @@
 			);
 			mainGroup = 4D1B4FE5542163CFB6A40F76;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				922AD53B490C0A2B97EF4557 /* XCRemoteSwiftPackageReference "EnhancedNavigation" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 71E68205C3AB6B6E9D8871A5 /* Products */;
 			projectDirPath = "";
@@ -590,6 +610,25 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		922AD53B490C0A2B97EF4557 /* XCRemoteSwiftPackageReference "EnhancedNavigation" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/katagaki/EnhancedNavigation";
+			requirement = {
+				branch = main;
+				kind = branch;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E6E339AA521F9CD73DFB37DD /* EnhancedNavigation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 922AD53B490C0A2B97EF4557 /* XCRemoteSwiftPackageReference "EnhancedNavigation" */;
+			productName = EnhancedNavigation;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 39608D010831B013089075A9 /* Project object */;
 }
