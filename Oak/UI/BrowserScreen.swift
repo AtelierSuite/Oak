@@ -4,15 +4,11 @@ import SwiftUI
 /// (#3) and in the window toolbar on macOS. Agent progress and controls sit in one top bar.
 struct BrowserScreen: View {
     @Environment(AppModel.self) private var app
-    @State private var showTranscript = false
+    @State private var stepsExpanded = false
     @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         content
-        .sheet(isPresented: $showTranscript) {
-            TranscriptPanel()
-                .environment(app)
-        }
         .sheet(item: Bindable(app).presentedSheet) { sheet in
             MenuSheetContent(sheet: sheet)
                 .environment(app)
@@ -51,7 +47,7 @@ private extension BrowserScreen {
         AnswerCard(markdown: app.session.finalAnswer ?? "",
                    canFollowUp: !app.session.isRunning && !app.session.conversation.messages.isEmpty,
                    onFollowUp: { app.beginFollowUp() },
-                   onShowSteps: { showTranscript = true },
+                   onShowSteps: { stepsExpanded = true },
                    onDismiss: { app.session.finalAnswer = nil })
     }
 
@@ -86,7 +82,7 @@ private extension BrowserScreen {
                                               right: ltr ? insets.trailing : insets.leading)
             }
             .safeAreaBar(edge: .top) {
-                AgentTopBar(showTranscript: $showTranscript,
+                AgentTopBar(isExpanded: $stepsExpanded,
                             padding: EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
                     .frame(maxWidth: 640)
                     .frame(maxWidth: .infinity)
@@ -110,7 +106,7 @@ private extension BrowserScreen {
             ControlOverlay()
 
             VStack(spacing: 6) {
-                AgentTopBar(showTranscript: $showTranscript)
+                AgentTopBar(isExpanded: $stepsExpanded)
                     .padding(.horizontal, 12)
                 SlashAutocompleteHost()
             }

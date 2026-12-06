@@ -42,7 +42,7 @@ final class ControlLockUITests: XCTestCase {
 
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.staticTexts["phase: agent"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.otherElements["agentPill"].exists || app.buttons["overlayStop"].exists)
+        XCTAssertTrue(app.otherElements["agentPill"].exists)
 
         // The user taps the page button while the agent has control: nothing happens.
         let button = web.buttons["Count 0"]

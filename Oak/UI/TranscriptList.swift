@@ -1,65 +1,52 @@
 import SwiftUI
 
-/// The transcript sheet: steps, tool calls and the final answer (#3, #7).
-struct TranscriptPanel: View {
+/// The steps, tool calls and final answer (#3, #7), shown inside the expanded agent bar.
+struct TranscriptList: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
+    var maxHeight: CGFloat = 420
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if app.session.transcript.isEmpty {
-                    ContentUnavailableView("No steps yet", systemImage: "list.bullet.rectangle",
-                                           description: Text("Ask Oak something to see what it does here."))
-                } else {
-                    ScrollViewReader { proxy in
-                        List {
-                            ForEach(app.session.transcript.steps) { step in
-                                TranscriptRow(step: step)
-                                    .id(step.id)
-                            }
-                            if let summary = usageSummary {
-                                Text(summary)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .center)
-                                    .listRowSeparator(.hidden)
-                            }
+        if app.session.transcript.isEmpty {
+            Text("No steps yet")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(app.session.transcript.steps) { step in
+                            TranscriptRow(step: step)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .id(step.id)
                         }
-                        .listStyle(.plain)
-                        .onChange(of: app.session.transcript.steps.count) { _, _ in
-                            if let last = app.session.transcript.steps.last {
-                                withAnimation(.easeOut(duration: 0.2)) {
-                                    proxy.scrollTo(last.id, anchor: .bottom)
-                                }
-                            }
+                        if let summary = usageSummary {
+                            Text(summary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .center)
                         }
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
-            }
-            .navigationTitle("Steps")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(role: .confirm) { dismiss() }
+                .frame(height: min(max(contentHeight, 1), maxHeight))
+                .scrollBounceBehavior(.basedOnSize)
+                .onAppear {
+                    if let last = app.session.transcript.steps.last { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
-                if app.session.isRunning, app.session.activeProvider?.isApple == true {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Use Claude for this task", systemImage: "arrow.triangle.swap") {
-                            app.session.requestClaude()
+                .onChange(of: app.session.transcript.steps.count) { _, _ in
+                    if let last = app.session.transcript.steps.last {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(last.id, anchor: .bottom)
                         }
-                        .accessibilityIdentifier("useClaude")
                     }
                 }
             }
         }
-        #if os(iOS)
-        .presentationDetents([.medium, .large])
-        #else
-        .frame(minWidth: 480, minHeight: 420)
-        #endif
     }
 
     private var usageSummary: String? {
