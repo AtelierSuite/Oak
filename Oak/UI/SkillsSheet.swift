@@ -101,7 +101,6 @@ private struct SkillRow: View {
                 Text("/" + skill.name).font(.body.monospaced().weight(.semibold))
                 Text(skill.description).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 HStack(spacing: 6) {
-                    if skill.model != .auto { Badge(text: skill.model == .claude ? "Claude" : "Apple", systemImage: "cpu") }
                     if !skill.allowedDomains.isEmpty {
                         Badge(text: skill.allowedDomains.count == 1 ? skill.allowedDomains[0] : "\(skill.allowedDomains.count) domains",
                               systemImage: "globe")
@@ -179,7 +178,6 @@ private struct SkillDetailView: View {
                 }
                 Section("Details") {
                     LabeledContent("Description", value: skill.description)
-                    LabeledContent("Model", value: skill.model.rawValue)
                     if !skill.allowedDomains.isEmpty {
                         LabeledContent("Allowed domains", value: skill.allowedDomains.joined(separator: ", "))
                     }

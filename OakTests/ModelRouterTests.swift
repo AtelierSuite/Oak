@@ -12,7 +12,7 @@ final class Counter: Sendable {
 
 /// A scripted provider that runs tools inside its own loop, like Foundation Models.
 final class MockLoopingProvider: ToolExecutingProvider, Sendable {
-    let id: ProviderID = .apple(.onDevice)
+    let id: ProviderID = .apple
     let capabilities = ProviderCapabilities(supportsImages: false, contextTokens: 4096, supportsEffort: false, prefersCompactSnapshots: true)
     let calls: [(String, JSONValue)]
     let answer: String
@@ -56,121 +56,99 @@ final class MockLoopingProvider: ToolExecutingProvider, Sendable {
 struct ModelRouterTests {
     static let noEffectPage = "data:text/html,<title>Stuck</title><button>Does nothing</button>"
 
-    func settings(_ policy: EscalationPolicy = .askFirst, primary: PrimaryModel = .appleAutomatic) -> SettingsStore {
+    func settings(primary: PrimaryModel = .applePrivateCloud) -> SettingsStore {
         let s = SettingsStore(defaults: UserDefaults(suiteName: "oak-router-\(UUID().uuidString)")!,
                               keychain: KeychainStore(service: "oak-tests-\(UUID().uuidString)"))
-        s.escalationPolicy = policy
         s.primaryModel = primary
         return s
     }
 
-    func app(apple: (any AgentModelProvider)?, claude: MockProvider?, policy: EscalationPolicy,
-             ask: ModelRouter.EscalationAnswer = .cancel) -> (AppModel, Counter) {
-        let s = settings(policy)
+    func app(apple: (any AgentModelProvider)?, claude: MockProvider?, primary: PrimaryModel = .applePrivateCloud) -> AppModel {
+        let s = settings(primary: primary)
         let app = AppModel(settings: s, browser: TestBrowser.make())
-        let asked = Counter()
-        app.router = ModelRouter(settings: s, appleFactory: { _ in
-            apple.map { .success($0) } ?? .failure(.unavailable("Apple Intelligence is turned off in Settings."))
+        app.router = ModelRouter(settings: s, appleFactory: {
+            apple.map { .success($0) } ?? .failure(.unavailable("Private Cloud Compute is unavailable."))
         }, claudeFactory: { claude })
-        app.router.askUser = { _, _ in asked.increment(); return ask }
-        return (app, asked)
+        return app
     }
 
-    // MARK: Availability fallback
+    // MARK: One model per task
 
-    @Test func appleUnavailableFallsBackToClaudeWithAOneTimeNotice() async {
-        let claude = MockProvider(name: "claude", steps: [])
-        let s = settings()
-        let router = ModelRouter(settings: s, appleFactory: { _ in .failure(.unavailable("Apple Intelligence is turned off in Settings.")) },
+    @Test func pccUnavailableDoesNotFallBackToClaude() async {
+        let claude = MockProvider(name: "claude", steps: [MockProvider.answer("claude")])
+        let router = ModelRouter(settings: settings(), appleFactory: { .failure(.unavailable("No PCC.")) },
                                  claudeFactory: { claude })
-        let first = await router.initialProvider()
-        #expect(first.provider?.id == .mock("claude"))
-        #expect(first.notice?.contains("using Claude") == true)
-        let second = await router.initialProvider()
-        #expect(second.provider != nil)
-        #expect(second.notice == nil, "the notice is shown once")
-    }
-
-    @Test func appleUnavailableWithoutClaudeExplainsSetup() async {
-        let router = ModelRouter(settings: settings(), appleFactory: { _ in .failure(.unavailable("No AI.")) }, claudeFactory: { nil })
-        let sel = await router.initialProvider()
+        let sel = await router.provider()
         #expect(sel.provider == nil)
-        #expect(sel.error?.contains("Claude API key") == true)
+        #expect(sel.error?.contains("No PCC.") == true)
     }
 
-    // MARK: Context overflow in each policy
+    @Test func claudeWithoutKeyDoesNotFallBackToApple() async {
+        let apple = MockProvider(name: "apple", id: .apple, steps: [])
+        let router = ModelRouter(settings: settings(primary: .claude), appleFactory: { .success(apple) }, claudeFactory: { nil })
+        let sel = await router.provider()
+        #expect(sel.provider == nil)
+        #expect(sel.error?.contains("API key") == true)
+    }
 
-    @Test(arguments: [EscalationPolicy.automatic, .askFirst, .never])
-    func contextOverflowEscalatesPerPolicy(_ policy: EscalationPolicy) async throws {
-        let apple = MockProvider(name: "apple", id: .apple(.onDevice), errors: [0: .contextOverflow], steps: [])
+    @Test(arguments: [PrimaryModel.applePrivateCloud, .claude])
+    func tasksRunOnlyOnTheSelectedModel(_ primary: PrimaryModel) async {
+        let apple = MockProvider(name: "apple", id: .apple, steps: [MockProvider.answer("apple")])
+        let claude = MockProvider(name: "claude", steps: [MockProvider.answer("claude")])
+        let app = app(apple: apple, claude: claude, primary: primary)
+        app.session.start(prompt: "Do it")
+        await app.session.waitUntilFinished()
+        #expect(app.session.finalAnswer == (primary == .claude ? "claude" : "apple"))
+        #expect(apple.turnCount == (primary == .claude ? 0 : 1))
+        #expect(claude.turnCount == (primary == .claude ? 1 : 0))
+    }
+
+    @Test func contextOverflowStopsWithoutSwitchingModels() async {
+        let apple = MockProvider(name: "apple", id: .apple, errors: [0: .contextOverflow], steps: [])
         let claude = MockProvider(name: "claude", steps: [MockProvider.answer("Finished on Claude.")])
-        let (app, asked) = app(apple: apple, claude: claude, policy: policy, ask: .once)
+        let app = app(apple: apple, claude: claude)
         app.session.start(prompt: "Summarize this huge page")
         await app.session.waitUntilFinished()
-        switch policy {
-        case .automatic:
-            #expect(app.session.finalAnswer == "Finished on Claude.")
-            #expect(asked.value == 0)
-        case .askFirst:
-            #expect(app.session.finalAnswer == "Finished on Claude.")
-            #expect(asked.value == 1)
-        case .never:
-            #expect(app.session.finalAnswer?.contains("can't be finished on-device") == true)
-            #expect(claude.turnCount == 0)
-        }
-        if policy != .never {
-            let handover = try #require(claude.requests.first).conversation.messages.first?.text ?? ""
-            #expect(handover.contains("Original task: Summarize this huge page"))
-            #expect(handover.contains("Current URL:"))
-            #expect(app.session.transcript.steps.contains { if case .providerSwitch = $0.kind { true } else { false } })
-        }
+        #expect(app.session.finalAnswer != "Finished on Claude.")
+        #expect(claude.turnCount == 0)
     }
 
-    @Test func askFirstCancelStopsAndAlwaysFlipsThePolicy() async throws {
-        let claude = MockProvider(name: "claude", steps: [MockProvider.answer("ok"), MockProvider.answer("ok")])
-        let (cancelApp, _) = app(apple: MockProvider(name: "apple", id: .apple(.onDevice), errors: [0: .contextOverflow], steps: []),
-                                 claude: claude, policy: .askFirst, ask: .cancel)
-        cancelApp.session.start(prompt: "x")
-        await cancelApp.session.waitUntilFinished()
-        #expect(cancelApp.session.finalAnswer?.contains("chose not to continue") == true)
-
-        let (alwaysApp, _) = app(apple: MockProvider(name: "apple", id: .apple(.onDevice), errors: [0: .contextOverflow], steps: []),
-                                 claude: claude, policy: .askFirst, ask: .always)
-        alwaysApp.session.start(prompt: "x")
-        await alwaysApp.session.waitUntilFinished()
-        #expect(alwaysApp.settings.escalationPolicy == .automatic)
+    @Test func followUpOnAnotherModelStartsAFreshConversation() async throws {
+        let apple = MockProvider(name: "apple", id: .apple, steps: [MockProvider.answer("apple")])
+        let claude = MockProvider(name: "claude", steps: [MockProvider.answer("claude")])
+        let app = app(apple: apple, claude: claude)
+        app.session.start(prompt: "First")
+        await app.session.waitUntilFinished()
+        app.settings.primaryModel = .claude
+        app.session.start(prompt: "Second", continuing: true)
+        await app.session.waitUntilFinished()
+        let messages = try #require(claude.requests.first).conversation.messages
+        #expect(messages.map(\.text) == ["Second"])
     }
 
     // MARK: No progress
 
-    @Test(arguments: [EscalationPolicy.automatic, .askFirst, .never])
-    func noProgressEscalatesPerPolicy(_ policy: EscalationPolicy) async throws {
-        // Apple keeps clicking a button that does nothing.
+    @Test func noProgressStopsTheTask() async throws {
         let clickStuck = MockProvider.dynamic { conv in
             let ref = MockProvider.ref(in: conv.messages.flatMap(\.toolResults).map(\.joinedText).joined(separator: "\n"),
                                        role: "button", name: "Does nothing") ?? "e1"
             return [.toolCall(ToolCall(id: "c\(conv.messages.count)", name: "click", input: ["ref": .string(ref)])), .turnEnded(.toolUse)]
         }
-        let apple = MockProvider(name: "apple", id: .apple(.onDevice), steps: [
+        let apple = MockProvider(name: "apple", id: .apple, steps: [
             MockProvider.tool("navigate", ["url": .string(Self.noEffectPage)]),
             MockProvider.tool("snapshot", ["mode": "full"]),
             clickStuck, clickStuck, clickStuck, MockProvider.answer("Apple gave up"),
         ])
         let claude = MockProvider(name: "claude", steps: [MockProvider.answer("Claude finished it.")])
-        let (app, asked) = app(apple: apple, claude: claude, policy: policy, ask: .once)
+        let app = app(apple: apple, claude: claude)
         app.session.start(prompt: "Press the button until something happens")
         await app.session.waitUntilFinished()
-        switch policy {
-        case .automatic, .askFirst:
-            #expect(app.session.finalAnswer == "Claude finished it.")
-            #expect(asked.value == (policy == .askFirst ? 1 : 0))
-            #expect(apple.turnCount == 5, "escalated right after the third no-effect click")
-        case .never:
-            #expect(app.session.finalAnswer?.contains("isn't making progress") == true)
-        }
+        #expect(app.session.finalAnswer?.contains("wasn't making progress") == true)
+        #expect(apple.turnCount == 5, "stopped right after the third no-effect click")
+        #expect(claude.turnCount == 0)
     }
 
-    @Test func noProgressInsideAFoundationModelsStyleLoopEscalates() async throws {
+    @Test func noProgressInsideAFoundationModelsStyleLoopStops() async throws {
         let looping = MockLoopingProvider(calls: [
             ("navigate", ["url": .string(Self.noEffectPage)]),
             ("wait_for", ["condition": ["selector_exists": "#never"], "timeout_s": 1]),
@@ -178,23 +156,14 @@ struct ModelRouterTests {
             ("snapshot", [:]),
         ], answer: "never reached")
         let claude = MockProvider(name: "claude", steps: [MockProvider.answer("Claude took over.")])
-        let (app, _) = app(apple: looping, claude: claude, policy: .automatic)
+        let app = app(apple: looping, claude: claude)
         app.session.start(prompt: "Wait for the thing")
         await app.session.waitUntilFinished()
-        #expect(app.session.finalAnswer == "Claude took over.")
+        #expect(app.session.finalAnswer?.contains("wasn't making progress") == true)
+        #expect(claude.turnCount == 0)
         #expect(looping.results.count == 2, "the third call threw (no progress) instead of returning; snapshot never ran")
         let names = app.session.transcript.steps.compactMap { if case .toolCall(let n, _, _, _) = $0.kind { n } else { nil } }
         #expect(names == ["navigate", "wait_for", "wait_for"], "every Foundation Models tool call went through the registry")
-    }
-
-    @Test func skillOrSlashClaudeForcesClaude() async {
-        let apple = MockProvider(name: "apple", id: .apple(.onDevice), steps: [MockProvider.answer("apple")])
-        let claude = MockProvider(name: "claude", steps: [MockProvider.answer("claude")])
-        let (app, _) = app(apple: apple, claude: claude, policy: .never)
-        app.session.start(prompt: "/claude do it")
-        await app.session.waitUntilFinished()
-        #expect(app.session.finalAnswer == "claude")
-        #expect(claude.requests.first?.conversation.messages.first?.text == "do it")
     }
 
     // MARK: Foundation Models schemas
@@ -221,17 +190,16 @@ struct ModelRouterTests {
     }
 }
 
-/// A light live check on Apple's on-device model (#9). Opt-in, so routine test runs don't call
+/// A light live check on Private Cloud Compute (#9). Opt-in, so routine test runs don't call
 /// the model: `TEST_RUNNER_OAK_APPLE_LIVE=1 xcodebuild test …`. Runs only where the model is available.
 @MainActor
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["OAK_APPLE_LIVE"] == "1"
-                              && AppleProvider.availability(.onDevice) == .available))
+                              && AppleProvider.availability() == .available))
 struct AppleLiveTests {
     @Test func subscribeTaskOnAppleAlone() async throws {
         let s = SettingsStore(defaults: UserDefaults(suiteName: "oak-apple-\(UUID().uuidString)")!,
                               keychain: KeychainStore(service: "oak-tests-\(UUID().uuidString)"))
-        s.primaryModel = .appleOnDevice
-        s.escalationPolicy = .never
+        s.primaryModel = .applePrivateCloud
         let app = AppModel(settings: s, browser: TestBrowser.make())
         app.router = ModelRouter(settings: s, claudeFactory: { nil })
         try await app.browser.loadHTML("""
@@ -243,6 +211,6 @@ struct AppleLiveTests {
         let steps = app.session.transcript.steps.map { "\($0.kind)" }.joined(separator: "\n")
         print("OAK_APPLE_LIVE answer=\(app.session.finalAnswer ?? "nil")\n\(steps)")
         #expect(app.browser.title == "Subscribed", "transcript:\n\(steps)")
-        #expect(app.session.activeProvider == .apple(.onDevice))
+        #expect(app.session.activeProvider == .apple)
     }
 }

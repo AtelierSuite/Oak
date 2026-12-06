@@ -52,14 +52,6 @@ struct AgentTopBar: View {
             if isExpanded {
                 Divider().padding(.horizontal, 14)
                 TranscriptList()
-                if app.session.isRunning, app.session.activeProvider?.isApple == true {
-                    Button("Use Claude for this task", systemImage: "arrow.triangle.swap") {
-                        app.session.requestClaude()
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .padding(.bottom, 12)
-                    .accessibilityIdentifier("useClaude")
-                }
             }
         }
         .frame(maxWidth: isExpanded ? .infinity : nil)

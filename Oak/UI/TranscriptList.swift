@@ -94,7 +94,7 @@ private struct TranscriptRow: View {
                 if !input.isEmpty { Text(input).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(3) }
                 if !result.isEmpty { Text(result).font(.caption).foregroundStyle(.secondary).lineLimit(4) }
             }
-        case .handoff(let t), .providerSwitch(let t), .notice(let t): Text(t)
+        case .handoff(let t), .notice(let t): Text(t)
         case .error(let t): Text(t).foregroundStyle(.red)
         case .answer(let t): Text(AnswerCard.render(t))
         }
@@ -106,7 +106,6 @@ private struct TranscriptRow: View {
         case .thought: "brain"
         case .toolCall(_, _, _, let isError): isError ? "xmark.octagon" : "wrench.and.screwdriver"
         case .handoff: "hand.raised"
-        case .providerSwitch: "arrow.triangle.swap"
         case .notice: "info.circle"
         case .error: "exclamationmark.triangle"
         case .answer: "sparkle"

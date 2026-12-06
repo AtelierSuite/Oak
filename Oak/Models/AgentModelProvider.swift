@@ -2,20 +2,15 @@ import Foundation
 
 /// Identifies a model provider.
 nonisolated enum ProviderID: Sendable, Hashable, Codable, CustomStringConvertible {
-    enum AppleVariant: String, Sendable, Hashable, Codable {
-        case onDevice
-        case privateCloud
-    }
-
-    case apple(AppleVariant)
+    /// Apple Private Cloud Compute.
+    case apple
     case claude
     /// Scripted providers used by tests and fixtures.
     case mock(String)
 
     var description: String {
         switch self {
-        case .apple(.onDevice): "Apple on-device"
-        case .apple(.privateCloud): "Apple Private Cloud"
+        case .apple: "Apple Private Cloud Compute"
         case .claude: "Claude"
         case .mock(let name): "Mock (\(name))"
         }
@@ -145,7 +140,6 @@ protocol ToolExecutingProvider: AgentModelProvider {
 nonisolated enum AgentAbort: Error, Equatable {
     case budgetExhausted
     case noProgress(String)
-    case escalationRequested
     /// The user steered the task; the internal tool loop stops so the message can be added.
     case steered
 }

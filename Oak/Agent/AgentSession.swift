@@ -77,8 +77,8 @@ final class AgentSession {
     @ObservationIgnored private var progress = ProgressMonitor()
     @ObservationIgnored private var progressStall: String?
     @ObservationIgnored private var verification = VerificationTracker()
-    @ObservationIgnored private var escalationRequested = false
-    @ObservationIgnored private var forceClaudeReason: ModelRouter.Reason?
+    /// The provider the current conversation belongs to; a follow-up on another model starts fresh.
+    @ObservationIgnored private var conversationProvider: ProviderID?
     @ObservationIgnored private var warnedBudget = false
     @ObservationIgnored private var isContinuingTask = false
     @ObservationIgnored private var currentTaskPrompt: String?
@@ -91,7 +91,9 @@ final class AgentSession {
     private(set) var pendingSteering: [String] = []
 
     /// Observed running flag (`task` itself is `@ObservationIgnored`, so views observe this).
-    private(set) var isRunning = false
+    private(set) var isRunning = false {
+        didSet { if isRunning != oldValue { ScreenAwake.set(isRunning) } }
+    }
 
     init(registry: ToolRegistry? = nil) {
         self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all() + [HandoffTools.requestUserAction, SecretTools.requestSecret, SkillTools.loadSkill])
@@ -99,29 +101,17 @@ final class AgentSession {
 
     // MARK: Lifecycle
 
-    func start(prompt: String, continuing: Bool = false) {
-        start(prompt: prompt, skill: nil, forceClaude: nil, continuing: continuing)
-    }
-
     /// The skill the current task runs (`/name`); its `allowed-domains` scope navigation (#15).
     private(set) var activeSkill: Skill?
 
-    /// Starts a task. `forceClaude` runs it on Claude (`/claude`, or a skill with `model: claude`).
-    /// `continuing` keeps the last task's conversation and transcript, for a follow-up prompt.
-    func start(prompt: String, skill: Skill? = nil, forceClaude: ModelRouter.Reason?, continuing: Bool = false) {
-        var prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        var forceClaude = forceClaude
-        if prompt.hasPrefix("/claude ") {
-            prompt = String(prompt.dropFirst("/claude ".count)).trimmingCharacters(in: .whitespaces)
-            forceClaude = .userRequested
-        }
+    /// Starts a task on the selected model. `continuing` keeps the last task's conversation and
+    /// transcript, for a follow-up prompt.
+    func start(prompt: String, skill: Skill? = nil, continuing: Bool = false) {
+        let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty, !isRunning else { return }
-        forceClaudeReason = forceClaude
         activeSkill = skill
         warnedBudget = false
         verification = VerificationTracker()
-        escalationRequested = false
-        escalationOutcome = nil
         let continuing = continuing && skill == nil && !conversation.messages.isEmpty
         isContinuingTask = continuing
         currentTaskPrompt = prompt
@@ -219,23 +209,26 @@ final class AgentSession {
 
     private func run() async {
         guard let app else { return finish(error: "The app is not ready.") }
-        var provider: any AgentModelProvider
+        let provider: any AgentModelProvider
         if let resolver = app.providerResolver {
             guard let p = await resolver() else {
-                return finish(error: "No model is available. Turn on Apple Intelligence or add a Claude API key in Settings.")
+                return finish(error: "No model is available. Choose Private Cloud Compute or Claude in Settings.")
             }
             provider = p
         } else {
-            let selection = await app.router.initialProvider(forceClaude: forceClaudeReason)
-            if let notice = selection.notice { transcript.append(.notice(notice)) }
+            let selection = await app.router.provider()
             guard let p = selection.provider else {
                 return finish(error: selection.error ?? "No model is available.")
             }
             provider = p
-            if let reason = selection.escalation, reason.isExplicit {
-                transcript.append(.providerSwitch("Using \(p.id): \(reason.explanation)"), provider: p.id)
-            }
         }
+        if isContinuingTask, conversationProvider != provider.id {
+            isContinuingTask = false
+            conversation = AgentConversation()
+            toolNames = [:]
+            conversation.appendUser(currentTaskPrompt ?? "")
+        }
+        conversationProvider = provider.id
         activate(provider)
         // Give the model the currently open page right away so it doesn't spend turn 1 on snapshot.
         if !isContinuingTask, let url = app.browser.url, url != BrowserEngine.welcomeURL {
@@ -280,14 +273,10 @@ final class AgentSession {
             } catch AgentAbort.budgetExhausted {
                 await summarizeAfterBudget(provider)
                 return
+            } catch AgentAbort.noProgress(let reason) {
+                return finish(error: Self.noProgressMessage(reason))
             } catch {
                 if Task.isCancelled { return }
-                if let next = await escalate(from: provider, error: error) {
-                    provider = next
-                    activate(provider)
-                    continue
-                }
-                if case .stopped(let message)? = escalationOutcome { return finish(error: message) }
                 return finish(error: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
             }
             if Task.isCancelled { return }
@@ -300,12 +289,7 @@ final class AgentSession {
                 conversation.append(AgentMessage(role: .user, content: results.map(ContentBlock.toolResult)))
                 if let reason = progressStall, provider.id.isApple {
                     progressStall = nil
-                    if let next = await escalate(from: provider, error: AgentAbort.noProgress(reason)) {
-                        provider = next
-                        activate(provider)
-                        continue
-                    }
-                    if case .stopped(let message)? = escalationOutcome { return finish(error: message) }
+                    return finish(error: Self.noProgressMessage(reason))
                 }
                 continue
             }
@@ -374,7 +358,6 @@ final class AgentSession {
 
     private func executeInline(_ call: ToolCall, started: ContinuousClock.Instant) async throws -> ToolResult {
         try Task.checkCancellation()
-        if escalationRequested { escalationRequested = false; throw AgentAbort.escalationRequested }
         if steerRequested { steerRequested = false; throw AgentAbort.steered }
         if stepCount >= maxSteps || ContinuousClock.now - started > maxDuration { throw AgentAbort.budgetExhausted }
         stepCount += 1
@@ -388,89 +371,8 @@ final class AgentSession {
         return result
     }
 
-    // MARK: Escalation (#9)
-
-    enum EscalationOutcome: Equatable { case stopped(String) }
-    @ObservationIgnored private var escalationOutcome: EscalationOutcome?
-
-    /// Asks the router whether to move the task to Claude; returns the new provider, or nil.
-    private func escalate(from provider: any AgentModelProvider, error: any Error) async -> (any AgentModelProvider)? {
-        escalationOutcome = nil
-        guard let app, let reason = app.router.escalationReason(for: error, provider: provider) else { return nil }
-        let host = app.router.claudeHost
-        switch await app.router.decide(reason, endpointHost: host) {
-        case .stop(let message):
-            escalationOutcome = .stopped(message)
-            return nil
-        case .useClaude:
-            guard let claude = app.router.claudeFactory() else { return nil }
-            transcript.append(.providerSwitch("Switched to Claude: \(reason.explanation)"), provider: claude.id)
-            conversation = await handover(reason: reason)
-            return claude
-        }
-    }
-
-    /// A fresh conversation for Claude: the task, a summary of the steps so far, the current URL
-    /// and a full snapshot. Apple-specific content isn't replayed.
-    private func handover(reason: ModelRouter.Reason) async -> AgentConversation {
-        let task = conversation.messages.first { $0.role == .user }?.text ?? ""
-        var steps: [String] = []
-        for step in transcript.steps {
-            if case .toolCall(let name, let input, let result, let isError) = step.kind {
-                steps.append("- \(name) \(input) → \(isError ? "error: " : "")\(result)")
-            }
-        }
-        var text = """
-            You are taking over a browser task that another model started. \(reason.explanation)
-
-            Original task: \(task)
-
-            Steps so far:
-            \(steps.suffix(25).joined(separator: "\n").isEmpty ? "(none)" : steps.suffix(25).joined(separator: "\n"))
-            """
-        if let browser = app?.browser {
-            text += "\n\nCurrent URL: \(browser.url?.absoluteString ?? "about:blank")"
-            if let snap = try? await browser.observer.snapshot(mode: .full) {
-                text += "\n\nCurrent page:\n" + pageContent(snap.text, source: snap.url)
-            }
-        }
-        text += "\n\nContinue the task from here."
-        var c = AgentConversation()
-        c.appendUser(redactor.redact(text))
-        toolNames = [:]
-        return c
-    }
-
-    /// "Use Claude for this task" from the transcript (#9).
-    func requestClaude() {
-        guard isRunning, activeProvider?.isApple == true else { return }
-        escalationRequested = true
-        transcript.append(.notice("Switching to Claude at the next step…"))
-    }
-
-    struct EscalationPrompt: Identifiable, Equatable {
-        let id = UUID()
-        let reason: String
-        let host: String
-    }
-
-    private(set) var pendingEscalation: EscalationPrompt?
-    @ObservationIgnored private var escalationContinuation: CheckedContinuation<ModelRouter.EscalationAnswer, Never>?
-
-    func askToEscalate(_ reason: ModelRouter.Reason, host: String) async -> ModelRouter.EscalationAnswer {
-        await withCheckedContinuation { c in
-            escalationContinuation?.resume(returning: .cancel)
-            escalationContinuation = c
-            pendingEscalation = EscalationPrompt(reason: reason.explanation, host: host)
-            phase = .waitingForUser
-        }
-    }
-
-    func answerEscalation(_ answer: ModelRouter.EscalationAnswer) {
-        pendingEscalation = nil
-        if isRunning { phase = .working }
-        escalationContinuation?.resume(returning: answer)
-        escalationContinuation = nil
+    static func noProgressMessage(_ reason: String) -> String {
+        "Stopped because the model wasn't making progress (\(reason))."
     }
 
     /// Streams one model turn into an assistant message, keeping block order.
@@ -752,7 +654,6 @@ final class AgentSession {
 
     private func answerPendingPrompts() {
         if questionContinuation != nil { answerQuestion(nil) }
-        if escalationContinuation != nil { answerEscalation(.cancel) }
         if confirmationContinuation != nil {
             pendingConfirmation = nil
             confirmationContinuation?.resume(returning: false)

@@ -12,9 +12,6 @@ struct AgentPromptSheets: ViewModifier {
             .sheet(item: Binding(get: { app.secrets.pending }, set: { if $0 == nil && app.secrets.pending != nil { app.secrets.answer(nil) } })) { r in
                 SecretSheet(request: r) { app.secrets.answer($0) }
             }
-            .sheet(item: Binding(get: { app.session.pendingEscalation }, set: { if $0 == nil && app.session.pendingEscalation != nil { app.session.answerEscalation(.cancel) } })) { e in
-                EscalationSheet(prompt: e) { app.session.answerEscalation($0) }
-            }
             .sheet(item: Binding(get: { app.session.pendingConfirmation }, set: { if $0 == nil && app.session.pendingConfirmation != nil { app.session.answerConfirmation(false) } })) { c in
                 ConfirmationSheet(confirmation: c) { app.session.answerConfirmation($0) }
             }
@@ -85,37 +82,6 @@ private struct ConfirmationSheet: View {
                 Button("Approve") { decide(true) }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("approveAction")
-            }
-        }
-        .padding(24)
-        .presentationDetents([.medium])
-        .interactiveDismissDisabled()
-    }
-}
-
-
-/// "This task needs a more capable model" (#9, Ask first).
-private struct EscalationSheet: View {
-    let prompt: AgentSession.EscalationPrompt
-    let answer: (ModelRouter.EscalationAnswer) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Continue with Claude?", systemImage: "arrow.triangle.swap")
-                .font(.title3.bold())
-            Text("This task needs a more capable model. \(prompt.reason)")
-                .fixedSize(horizontal: false, vertical: true)
-            Label("Page content will be sent to \(prompt.host).", systemImage: "network")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            VStack(spacing: 8) {
-                Button { answer(.once) } label: { Text("Continue once").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("escalateOnce")
-                Button { answer(.always) } label: { Text("Always use Claude when needed").frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered)
-                Button(role: .cancel) { answer(.cancel) }
-                    .buttonStyle(.bordered)
             }
         }
         .padding(24)

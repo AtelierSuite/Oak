@@ -8,7 +8,7 @@ struct SlashCommandParserTests {
     @Test func parsesCommands() {
         #expect(SlashCommandParser.parse("/order-groceries milk, eggs", skillNames: skills) == .skill(name: "order-groceries", arguments: "milk, eggs"))
         #expect(SlashCommandParser.parse("/hello-oak", skillNames: skills) == .skill(name: "hello-oak", arguments: ""))
-        #expect(SlashCommandParser.parse("/claude find flights", skillNames: skills) == .builtin(.claude, arguments: "find flights"))
+        #expect(SlashCommandParser.parse("/claude find flights", skillNames: skills) == .unknown(name: "claude"))
         #expect(SlashCommandParser.parse("/stop", skillNames: skills) == .builtin(.stop, arguments: ""))
         #expect(SlashCommandParser.parse("/nope do it", skillNames: skills) == .unknown(name: "nope"))
     }

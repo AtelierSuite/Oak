@@ -1,29 +1,14 @@
 import Foundation
 import Observation
 
-/// Which model runs tasks first (#9).
+/// The model every task runs on (#9).
 nonisolated enum PrimaryModel: String, CaseIterable, Sendable, Identifiable {
-    case appleAutomatic, appleOnDevice, applePrivateCloud, claude
+    case applePrivateCloud, claude
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .appleAutomatic: "Apple (automatic)"
-        case .appleOnDevice: "Apple on-device"
-        case .applePrivateCloud: "Apple Private Cloud"
+        case .applePrivateCloud: "Apple Private Cloud Compute"
         case .claude: "Claude"
-        }
-    }
-}
-
-/// When to hand a task to Claude (#9).
-nonisolated enum EscalationPolicy: String, CaseIterable, Sendable, Identifiable {
-    case askFirst, automatic, never
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .askFirst: "Ask first"
-        case .automatic: "Automatic"
-        case .never: "Never"
         }
     }
 }
@@ -44,9 +29,6 @@ final class SettingsStore {
 
     // Model
     var primaryModel: PrimaryModel { didSet { defaults.set(primaryModel.rawValue, forKey: Keys.primaryModel) } }
-    var escalationPolicy: EscalationPolicy { didSet { defaults.set(escalationPolicy.rawValue, forKey: Keys.escalation) } }
-    /// The one-time notice when Apple Intelligence is unavailable and Claude is used instead.
-    var didShowAppleUnavailableNotice: Bool { didSet { defaults.set(didShowAppleUnavailableNotice, forKey: Keys.appleNotice) } }
 
     // Claude (non-secret)
     var claudeEndpoint: String { didSet { defaults.set(claudeEndpoint, forKey: Keys.endpoint) } }
@@ -63,8 +45,6 @@ final class SettingsStore {
         static let showThinking = "agent.showThinkingSummaries"
         static let requireConfirmation = "agent.requireConfirmation"
         static let primaryModel = "model.primary"
-        static let escalation = "model.escalation"
-        static let appleNotice = "model.appleUnavailableNoticeShown"
         static let endpoint = "claude.endpoint"
         static let claudeModel = "claude.model"
         static let effort = "claude.effort"
@@ -79,9 +59,7 @@ final class SettingsStore {
         maxDurationMinutes = defaults.object(forKey: Keys.maxDuration) as? Int ?? 10
         showThinkingSummaries = defaults.object(forKey: Keys.showThinking) as? Bool ?? true
         requireConfirmation = defaults.object(forKey: Keys.requireConfirmation) as? Bool ?? true
-        primaryModel = defaults.string(forKey: Keys.primaryModel).flatMap(PrimaryModel.init) ?? .appleAutomatic
-        escalationPolicy = defaults.string(forKey: Keys.escalation).flatMap(EscalationPolicy.init) ?? .askFirst
-        didShowAppleUnavailableNotice = defaults.bool(forKey: Keys.appleNotice)
+        primaryModel = defaults.string(forKey: Keys.primaryModel).flatMap(PrimaryModel.init) ?? .applePrivateCloud
         claudeEndpoint = defaults.string(forKey: Keys.endpoint) ?? ClaudeConfig.defaultEndpoint.absoluteString
         claudeModel = defaults.string(forKey: Keys.claudeModel) ?? ClaudeConfig.defaultModel
         claudeEffort = defaults.string(forKey: Keys.effort) ?? "medium"
