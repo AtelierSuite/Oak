@@ -70,10 +70,10 @@ final class SettingsStore {
     /// Validates the Claude endpoint: https, or http://localhost for development. Returns an error.
     static func validateEndpoint(_ s: String) -> String? {
         guard let url = URL(string: s.trimmingCharacters(in: .whitespaces)), let scheme = url.scheme?.lowercased(),
-              let host = url.host(), !host.isEmpty else { return "Enter a full URL, like https://api.anthropic.com" }
+              let host = url.host(), !host.isEmpty else { return String(localized: "Enter a full URL, like https://api.anthropic.com") }
         if scheme == "https" { return nil }
         if scheme == "http", ["localhost", "127.0.0.1", "::1"].contains(host) { return nil }
-        return "Use https (http is only allowed for localhost)."
+        return String(localized: "Use https (http is only allowed for localhost).")
     }
 
     /// `sk-…abcd` for display once a key is saved.

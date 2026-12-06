@@ -52,11 +52,11 @@ struct TranscriptList: View {
     private var usageSummary: String? {
         var parts: [String] = []
         if app.session.stepCount > 0 {
-            parts.append("\(app.session.stepCount) \(app.session.stepCount == 1 ? "step" : "steps")")
+            parts.append(String(localized: "\(app.session.stepCount) steps"))
         }
         let u = app.session.usage
         if u.inputTokens > 0 || u.outputTokens > 0 {
-            parts.append("\(u.inputTokens.formatted()) in · \(u.outputTokens.formatted()) out")
+            parts.append(String(localized: "\(u.inputTokens.formatted()) in · \(u.outputTokens.formatted()) out"))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -74,7 +74,7 @@ private struct TranscriptRow: View {
                 content
                 HStack(spacing: 6) {
                     Text(step.date, style: .time)
-                    if let p = step.provider { Text("· \(p.description)") }
+                    if let p = step.provider { Text(verbatim: "· " + p.description) }
                 }
                 .font(.caption2)
                 .foregroundStyle(.tertiary)

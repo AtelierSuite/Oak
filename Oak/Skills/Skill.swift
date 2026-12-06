@@ -35,18 +35,18 @@ nonisolated enum SkillError: Error, Equatable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingFrontmatter: "SKILL.md must start with YAML frontmatter between --- lines."
-        case .missingField(let f): "The frontmatter is missing '\(f)'."
-        case .invalidName(let n): "'\(n)' isn't a valid skill name. Use lowercase letters, digits and hyphens (up to 64 characters), starting with a letter or digit."
-        case .reservedName(let n): "'\(n)' is reserved. Choose another name."
-        case .descriptionTooLong(let n): "The description is \(n) characters; the limit is 1024."
-        case .tooLarge(let n): "The skill is \(ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file)); the limit is 2 MB."
-        case .noSkillFile: "No SKILL.md found. A skill is a folder (or .zip) containing SKILL.md, or a single .md file."
-        case .unsafePath(let p): "The archive contains an unsafe path: \(p)"
-        case .unsupportedFile(let f): "Oak can import a folder, a .zip or a .md file, not \(f)."
-        case .invalidArchive(let m): "The .zip file couldn't be read: \(m)"
-        case .conflict(let n): "A skill named '\(n)' already exists."
-        case .notFound(let n): "No skill named '\(n)'."
+        case .missingFrontmatter: String(localized: "SKILL.md must start with YAML frontmatter between --- lines.")
+        case .missingField(let f): String(localized: "The frontmatter is missing '\(f)'.")
+        case .invalidName(let n): String(localized: "'\(n)' isn't a valid skill name. Use lowercase letters, digits and hyphens (up to 64 characters), starting with a letter or digit.")
+        case .reservedName(let n): String(localized: "'\(n)' is reserved. Choose another name.")
+        case .descriptionTooLong(let n): String(localized: "The description is \(n) characters; the limit is 1024.")
+        case .tooLarge(let n): String(localized: "The skill is \(ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file)); the limit is 2 MB.")
+        case .noSkillFile: String(localized: "No SKILL.md found. A skill is a folder (or .zip) containing SKILL.md, or a single .md file.")
+        case .unsafePath(let p): String(localized: "The archive contains an unsafe path: \(p)")
+        case .unsupportedFile(let f): String(localized: "Oak can import a folder, a .zip or a .md file, not \(f).")
+        case .invalidArchive(let m): String(localized: "The .zip file couldn't be read: \(m)")
+        case .conflict(let n): String(localized: "A skill named '\(n)' already exists.")
+        case .notFound(let n): String(localized: "No skill named '\(n)'.")
         }
     }
 }

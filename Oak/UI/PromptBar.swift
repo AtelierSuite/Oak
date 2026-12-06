@@ -138,7 +138,7 @@ struct PromptBar: View {
         return .handled
     }
 
-    private var placeholder: String {
+    private var placeholder: LocalizedStringKey {
         if app.selectedCommand != nil { return "Arguments (optional)" }
         if app.session.isRunning { return "Tell Oak more, or queue a follow-up" }
         if app.continuingNextPrompt { return "Ask a follow-up…" }
@@ -168,7 +168,7 @@ struct PromptBar: View {
 /// swallows them all).
 private struct BarActionButton: View {
     let systemImage: String
-    let label: String
+    let label: LocalizedStringKey
     let size: CGFloat
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
@@ -275,7 +275,7 @@ private struct PendingMessages: View {
         }
     }
 
-    private func row(_ text: String, systemImage: String, caption: String) -> some View {
+    private func row(_ text: String, systemImage: String, caption: LocalizedStringKey) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: systemImage)
                 .foregroundStyle(.tint)

@@ -35,15 +35,15 @@ final class ModelRouter {
         switch settings.primaryModel {
         case .claude:
             guard let claude = claudeFactory() else {
-                return Selection(error: "Claude is the selected model, but no API key is set. Add one in Settings.")
+                return Selection(error: String(localized: "Claude is the selected model, but no API key is set. Add one in Settings."))
             }
             return Selection(provider: claude)
         case .applePrivateCloud:
             switch await appleFactory() {
             case .success(let p): return Selection(provider: p)
             case .failure(let e):
-                let reason = e.errorDescription ?? "Private Cloud Compute is unavailable."
-                return Selection(error: "\(reason) To use Claude instead, choose it as the model in Settings.")
+                let reason = e.errorDescription ?? String(localized: "Private Cloud Compute is unavailable.")
+                return Selection(error: String(localized: "\(reason) To use Claude instead, choose it as the model in Settings."))
             }
         }
     }

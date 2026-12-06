@@ -16,7 +16,7 @@ nonisolated struct ResultPage: Sendable, Equatable {
 /// Converts a `ResultPage`'s Markdown into a self-contained, XSS-safe HTML page styled for Oak.
 nonisolated enum ResultPageRenderer {
     static func renderHTML(for page: ResultPage) -> String {
-        let safeTitle = escapeHTML(page.title.isEmpty ? "Oak Result" : page.title)
+        let safeTitle = escapeHTML(page.title.isEmpty ? String(localized: "Oak Result") : page.title)
         let bodyHTML = markdownToHTML(page.markdown)
         let promptBlock: String
         if let prompt = page.prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty {

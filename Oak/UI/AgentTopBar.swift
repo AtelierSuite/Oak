@@ -43,7 +43,7 @@ struct AgentTopBar: View {
     private var title: String {
         let status = app.session.statusText
         if !status.isEmpty { return status }
-        return isWorking ? "Oak is browsing" : (isExpanded ? "Steps" : "Show steps")
+        return isWorking ? String(localized: "Oak is browsing") : (isExpanded ? String(localized: "Steps") : String(localized: "Show steps"))
     }
 
     private var statusBar: some View {
@@ -114,7 +114,7 @@ private struct HandoffBanner: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label {
-                Text("Your turn: ").bold() + Text(reason)
+                Text("**Your turn:** \(reason)")
             } icon: {
                 Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
             }

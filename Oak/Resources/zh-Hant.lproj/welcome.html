@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Oak</title>
+<style>
+  :root { --fg: #1d2a20; --muted: #5b6b5f; --accent: #5a8b4a; --bg: #f7f8f5; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e8efe6; --muted: #9db09f; --accent: #8cc27a; --bg: #121512; } }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font: -apple-system-body; font-family: -apple-system, system-ui, sans-serif; }
+  main { min-height: 100%; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; padding: 24px; box-sizing: border-box; text-align: center; }
+  h1 { margin: 0 0 4px; font-size: 34px; letter-spacing: -0.5px; }
+  p { margin: 4px 0; color: var(--muted); max-width: 30em; line-height: 1.45; }
+  ul { list-style: none; padding: 0; margin: 20px 0 0; color: var(--muted); }
+  li { margin: 6px 0; }
+  code { background: rgba(127,127,127,0.15); padding: 1px 6px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Oak</h1>
+  <p>請 Oak 在網路上替你完成任務，看著它為你瀏覽。</p>
+  <ul>
+    <li>「在 example.com 上搜尋酸種麵包食譜，並開啟第一個結果」</li>
+    <li>輸入 <code>/</code> 執行你的技能</li>
+  </ul>
+</main>
+</body>
+</html>

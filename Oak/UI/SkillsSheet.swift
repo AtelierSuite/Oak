@@ -102,7 +102,7 @@ private struct SkillRow: View {
                 Text(skill.description).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 HStack(spacing: 6) {
                     if !skill.allowedDomains.isEmpty {
-                        Badge(text: skill.allowedDomains.count == 1 ? skill.allowedDomains[0] : "\(skill.allowedDomains.count) domains",
+                        Badge(text: skill.allowedDomains.count == 1 ? skill.allowedDomains[0] : String(localized: "\(skill.allowedDomains.count) domains"),
                               systemImage: "globe")
                     }
                 }
@@ -135,7 +135,7 @@ private struct EmptySkillsView: View {
             Label("No skills yet", systemImage: "puzzlepiece.extension").font(.headline)
             Text("A skill teaches Oak a repeatable task. It's a folder (or .zip) with a SKILL.md file, or a single .md file:")
                 .font(.callout)
-            Text("---\nname: order-groceries\ndescription: Re-order my usual groceries\n---\n# Instructions…")
+            Text(verbatim: "---\nname: order-groceries\ndescription: Re-order my usual groceries\n---\n# Instructions…")
                 .font(.caption.monospaced())
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)

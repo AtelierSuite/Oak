@@ -83,7 +83,7 @@ final class HandoffCoordinator {
         #endif
         observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
             let content = UNMutableNotificationContent()
-            content.title = "Oak is waiting for you"
+            content.title = String(localized: "Oak is waiting for you")
             content.body = reason
             content.sound = .default
             center.add(UNNotificationRequest(identifier: "oak.handoff", content: content, trigger: nil))
@@ -118,9 +118,9 @@ enum HandoffTools {
         guard !conditions.isEmpty else { throw InputError.failed("Give at least one 'until' condition") }
         let timeout = Double(min(max(input.int("timeout_s") ?? 300, 30), 900))
         let reason = try input.requiredString("reason")
-        app.session.transcript.append(.handoff("Your turn: \(reason)"))
+        app.session.transcript.append(.handoff(String(localized: "Your turn: \(reason)")))
         let result = try await app.handoff.handoff(reason: reason, until: conditions, timeout: timeout)
-        app.session.transcript.append(.handoff("Control returned (\(result.status.rawValue))."))
+        app.session.transcript.append(.handoff(String(localized: "Control returned (\(result.status.rawValue)).")))
         return ToolResult(callID: "", content: [.text(result.json.jsonString)], isError: result.status == .timeout)
     }
 }

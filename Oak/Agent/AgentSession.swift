@@ -130,7 +130,7 @@ final class AgentSession {
         }
         conversation.appendUser(prompt)
         phase = .working
-        statusText = "Thinking…"
+        statusText = String(localized: "Thinking…")
         if let app {
             maxSteps = app.settings.maxSteps
             maxDuration = .seconds(app.settings.maxDurationMinutes * 60)
@@ -138,7 +138,7 @@ final class AgentSession {
             app.secrets.taskHost = app.browser.url?.host()
             if let skill, !skill.allowedDomains.isEmpty {
                 app.browser.navigationGate = Guardrails.domainGate(allowed: skill.allowedDomains, skill: skill.name)
-                transcript.append(.notice("/\(skill.name) is limited to \(skill.allowedDomains.joined(separator: ", "))."))
+                transcript.append(.notice(String(localized: "/\(skill.name) is limited to \(skill.allowedDomains.joined(separator: ", ")).")))
             } else {
                 app.browser.navigationGate = nil
             }
@@ -154,9 +154,9 @@ final class AgentSession {
     func stop() {
         guard isRunning else { return }
         task?.cancel()
-        transcript.append(.notice("Stopped by the user."))
+        transcript.append(.notice(String(localized: "Stopped by the user.")))
         phase = .idle
-        statusText = "Stopped"
+        statusText = String(localized: "Stopped")
         end(completed: false)
     }
 
@@ -185,7 +185,7 @@ final class AgentSession {
         }
         pendingSteering = []
         steerRequested = false
-        statusText = "Reading your message…"
+        statusText = String(localized: "Reading your message…")
         return true
     }
 
@@ -194,7 +194,7 @@ final class AgentSession {
         guard let hosts = app?.browser.visitedHosts, !hosts.isEmpty else { return }
         var unique: [String] = []
         for h in hosts where !unique.contains(h) { unique.append(h) }
-        transcript.append(.notice("Visited: " + unique.joined(separator: ", ")))
+        transcript.append(.notice(String(localized: "Visited: \(unique.joined(separator: ", "))")))
     }
 
     /// Waits for the running task to finish (tests).
@@ -304,19 +304,19 @@ final class AgentSession {
                 continue
             case .maxTokens:
                 await presentStagedResultPageIfNeeded()
-                return finish(answer: text + "\n\n_The model hit its output limit. Ask again to continue._")
+                return finish(answer: text + "\n\n_" + String(localized: "The model hit its output limit. Ask again to continue.") + "_")
             case .refusal:
-                return finish(error: "The model declined to continue this task.")
+                return finish(error: String(localized: "The model declined to continue this task."))
             default:
                 if verification.shouldNudge() {
                     // A mid-conversation system message must follow a user turn.
                     conversation.append(AgentMessage(role: .user, content: [.text("(Oak app check before finishing.)")]))
                     conversation.append(AgentMessage(role: .system, content: [.text(VerificationTracker.nudge)]))
-                    statusText = "Checking the result…"
+                    statusText = String(localized: "Checking the result…")
                     continue
                 }
                 await presentStagedResultPageIfNeeded()
-                return finish(answer: text.isEmpty ? "Done." : text)
+                return finish(answer: text.isEmpty ? String(localized: "Done.") : text)
             }
         }
     }
@@ -372,7 +372,7 @@ final class AgentSession {
     }
 
     static func noProgressMessage(_ reason: String) -> String {
-        "Stopped because the model wasn't making progress (\(reason))."
+        String(localized: "Stopped because the model wasn't making progress (\(reason)).")
     }
 
     /// Streams one model turn into an assistant message, keeping block order.
@@ -480,7 +480,7 @@ final class AgentSession {
 
     /// One extra turn with tools disabled, asking for a summary of progress (#7 budgets).
     private func summarizeAfterBudget(_ provider: any AgentModelProvider) async {
-        transcript.append(.notice("Step or time budget reached; asking for a summary."))
+        transcript.append(.notice(String(localized: "Step or time budget reached; asking for a summary.")))
         conversation.append(AgentMessage(role: .system, content: [.text(
             "The step or time budget for this task is exhausted. Do not call any tools. Summarize what you did, what you found, and what is left for the user to do.")]))
         do {
@@ -490,10 +490,10 @@ final class AgentSession {
             }
             let text = parts.joined().trimmingCharacters(in: .whitespacesAndNewlines)
             await presentStagedResultPageIfNeeded()
-            finish(answer: text.isEmpty ? "I ran out of steps before finishing." : text)
+            finish(answer: text.isEmpty ? String(localized: "I ran out of steps before finishing.") : text)
         } catch {
             await presentStagedResultPageIfNeeded()
-            finish(answer: "I ran out of steps before finishing, and couldn't summarize: \(error.localizedDescription)")
+            finish(answer: String(localized: "I ran out of steps before finishing, and couldn't summarize: \(error.localizedDescription)"))
         }
     }
 
@@ -510,7 +510,7 @@ final class AgentSession {
     private func presentStagedResultPageIfNeeded() async {
         guard let page = stagedResultPage else { return }
         stagedResultPage = nil
-        statusText = "Presenting result page…"
+        statusText = String(localized: "Presenting result page…")
         await app?.browser.loadResultPage(page)
     }
 
@@ -519,7 +519,7 @@ final class AgentSession {
         transcript.append(.answer(answer), provider: activeProvider)
         finalAnswer = answer
         phase = .idle
-        statusText = "Done"
+        statusText = String(localized: "Done")
         end(completed: true)
     }
 
@@ -560,36 +560,42 @@ final class AgentSession {
 
     static func progressText(for call: ToolCall) -> String {
         switch call.name {
-        case "navigate": "Opening \(URL(string: call.input.string("url") ?? "")?.host() ?? call.input.string("url") ?? "page")…"
-        case "go_back": "Going back…"
-        case "go_forward": "Going forward…"
-        case "reload": "Reloading page…"
-        case "list_tabs": "Checking open tabs…"
-        case "switch_tab": "Switching to tab \(call.input.string("tab") ?? "")…"
-        case "close_tab": "Closing tab…"
-        case "snapshot": "Looking at the page…"
-        case "screenshot": "Taking a screenshot…"
-        case "read_text": "Reading…"
-        case "click": "Clicking…"
-        case "type": call.input.bool("submit") == true ? "Typing and submitting…" : "Typing…"
-        case "press_key": "Pressing \(call.input.string("keys") ?? "a key")…"
+        case "navigate":
+            if let target = URL(string: call.input.string("url") ?? "")?.host() ?? call.input.string("url") {
+                String(localized: "Opening \(target)…")
+            } else {
+                String(localized: "Opening page…")
+            }
+        case "go_back": String(localized: "Going back…")
+        case "go_forward": String(localized: "Going forward…")
+        case "reload": String(localized: "Reloading page…")
+        case "list_tabs": String(localized: "Checking open tabs…")
+        case "switch_tab": String(localized: "Switching to tab \(call.input.string("tab") ?? "")…")
+        case "close_tab": String(localized: "Closing tab…")
+        case "snapshot": String(localized: "Looking at the page…")
+        case "screenshot": String(localized: "Taking a screenshot…")
+        case "read_text": String(localized: "Reading…")
+        case "click": String(localized: "Clicking…")
+        case "type": call.input.bool("submit") == true ? String(localized: "Typing and submitting…") : String(localized: "Typing…")
+        case "press_key":
+            if let keys = call.input.string("keys") { String(localized: "Pressing \(keys)…") } else { String(localized: "Pressing a key…") }
         case "scroll":
-            if let dy = call.input.double("dy"), dy < 0 { "Scrolling up…" } else { "Scrolling down…" }
-        case "hover": "Hovering…"
+            if let dy = call.input.double("dy"), dy < 0 { String(localized: "Scrolling up…") } else { String(localized: "Scrolling down…") }
+        case "hover": String(localized: "Hovering…")
         case "select_option":
             if let opt = call.input.string("option"), !opt.isEmpty {
-                "Selecting \(JSBridge.truncate(opt, limit: 30))…"
+                String(localized: "Selecting \(JSBridge.truncate(opt, limit: 30))…")
             } else {
-                "Selecting option…"
+                String(localized: "Selecting option…")
             }
-        case "eval_js": "Running page script…"
-        case "wait_for": "Waiting for the page…"
-        case "dialog": "Answering dialog…"
-        case "load_skill": "Loading skill \(call.input.string("name") ?? "")…"
-        case "present_result_page": "Preparing result page…"
-        case "request_user_action", "request_secret": "Waiting for you…"
-        case "confirm_action", "ask_user": "Waiting for your answer…"
-        default: "Working…"
+        case "eval_js": String(localized: "Running page script…")
+        case "wait_for": String(localized: "Waiting for the page…")
+        case "dialog": String(localized: "Answering dialog…")
+        case "load_skill": String(localized: "Loading skill \(call.input.string("name") ?? "")…")
+        case "present_result_page": String(localized: "Preparing result page…")
+        case "request_user_action", "request_secret": String(localized: "Waiting for you…")
+        case "confirm_action", "ask_user": String(localized: "Waiting for your answer…")
+        default: String(localized: "Working…")
         }
     }
 
@@ -633,7 +639,7 @@ final class AgentSession {
         pendingConfirmation = nil
         if isRunning { phase = .working }
         if approved { lastApprovedConfirmationStep = stepCount }
-        transcript.append(.notice(approved ? "You approved the action." : "You declined the action."))
+        transcript.append(.notice(approved ? String(localized: "You approved the action.") : String(localized: "You declined the action.")))
         confirmationContinuation?.resume(returning: approved)
         confirmationContinuation = nil
     }

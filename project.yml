@@ -26,6 +26,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tsubuzaki.Oak
         PRODUCT_NAME: Oak
+        SWIFT_EMIT_LOC_STRINGS: YES
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/Info.plist
         "INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=iphone*]": NO
@@ -84,6 +86,8 @@ schemes:
         OakUITests: [test]
     test:
       gatherCoverageData: false
+      language: en
+      region: US
       targets:
         - OakTests
         - name: OakUITests

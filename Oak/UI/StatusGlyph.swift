@@ -11,7 +11,7 @@ struct StatusGlyph: View {
         ZStack(alignment: .bottomTrailing) {
             glyph
             if let provider, phase != .idle {
-                Text(provider.isApple ? "A" : "C")
+                Text(verbatim: provider.isApple ? "A" : "C")
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(2)
@@ -41,12 +41,13 @@ struct StatusGlyph: View {
     }
 
     private var label: String {
-        let model = provider.map { ", using \($0)" } ?? ""
         switch phase {
-        case .idle: return "Idle"
-        case .working: return "Oak is working" + model
-        case .waitingForUser: return "Waiting for you"
-        case .error(let m): return "Error: \(m)"
+        case .idle: return String(localized: "Idle")
+        case .working:
+            if let provider { return String(localized: "Oak is working, using \(provider.description)") }
+            return String(localized: "Oak is working")
+        case .waitingForUser: return String(localized: "Waiting for you")
+        case .error(let m): return String(localized: "Error: \(m)")
         }
     }
 }
