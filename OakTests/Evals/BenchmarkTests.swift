@@ -88,7 +88,6 @@ struct EvalResult: Sendable {
     let steps: Int
     let seconds: Double
     let usage: TokenUsage
-    let escalations: Int
     let handoffs: Int
     let note: String
 }
@@ -97,7 +96,7 @@ struct EvalResult: Sendable {
 ///
 ///     TEST_RUNNER_OAK_EVALS=1 TEST_RUNNER_OAK_EVAL_PROVIDERS=apple xcodebuild test -only-testing:OakTests/BenchmarkTests …
 ///
-/// Providers: `apple` (on-device), `apple-pcc` (needs the PCC entitlement), `claude` (Opus 5.5,
+/// Providers: `apple` (Private Cloud Compute, needs the PCC entitlement), `claude` (Opus 5.5,
 /// effort medium) and `claude-sonnet`, which need `TEST_RUNNER_OAK_CLAUDE_KEY`. Writes a Markdown
 /// report to the test's temporary directory and prints it between OAK_REPORT markers.
 @MainActor
@@ -129,9 +128,7 @@ struct BenchmarkTests {
     static func provider(_ name: String, env: [String: String]) async -> (any AgentModelProvider)? {
         switch name {
         case "apple":
-            return AppleProvider.availability(.onDevice) == .available ? await AppleProvider.make(.onDevice) : nil
-        case "apple-pcc":
-            return AppleProvider.availability(.privateCloud) == .available ? await AppleProvider.make(.privateCloud) : nil
+            return AppleProvider.availability() == .available ? await AppleProvider.make() : nil
         case "claude", "claude-sonnet":
             guard let key = env["OAK_CLAUDE_KEY"], !key.isEmpty else { return nil }
             var c = ClaudeConfig()
@@ -149,7 +146,6 @@ struct BenchmarkTests {
                                      keychain: KeychainStore(service: "oak-eval-\(UUID().uuidString)"))
         settings.maxSteps = 25
         settings.maxDurationMinutes = 5
-        settings.escalationPolicy = .never
         let browser = BrowserEngine(dataStore: .nonPersistent(), schemeHandlers: ["oak-test": SiteSchemeHandler()])
         TestBrowser.host(browser)
         let app = AppModel(settings: settings, browser: browser,
@@ -163,7 +159,7 @@ struct BenchmarkTests {
             }
         } catch {
             return EvalResult(task: task.id, provider: providerName, success: false, steps: 0, seconds: 0, usage: TokenUsage(),
-                              escalations: 0, handoffs: 0, note: "setup failed: \(error.localizedDescription)")
+                              handoffs: 0, note: "setup failed: \(error.localizedDescription)")
         }
         let started = ContinuousClock.now
         app.session.start(prompt: task.prompt)
@@ -173,7 +169,6 @@ struct BenchmarkTests {
             if app.secrets.pending != nil { app.secrets.answer(task.secret ?? "demo") }
             if app.session.pendingConfirmation != nil { app.session.answerConfirmation(true) }
             if let q = app.session.pendingQuestion { app.session.answerQuestion(q.choices.first ?? "Use your best judgment.") }
-            if app.session.pendingEscalation != nil { app.session.answerEscalation(.cancel) }
             if case .handoff = app.arbiter.state {
                 handoffs += 1
                 if let action = task.userAction {
@@ -199,9 +194,8 @@ struct BenchmarkTests {
             if !answered { notes.append("answer: \(JSBridge.truncate((app.session.finalAnswer ?? "-").replacingOccurrences(of: "\n", with: " "), limit: 80))") }
         }
         if case .error(let m) = app.session.phase { notes.append("error: \(JSBridge.truncate(m, limit: 80))") }
-        let escalations = app.session.transcript.steps.filter { if case .providerSwitch = $0.kind { true } else { false } }.count
         return EvalResult(task: task.id, provider: providerName, success: ok, steps: app.session.stepCount, seconds: seconds,
-                          usage: app.session.usage, escalations: escalations, handoffs: handoffs, note: notes.joined(separator: "; "))
+                          usage: app.session.usage, handoffs: handoffs, note: notes.joined(separator: "; "))
     }
 
     static func report(_ results: [EvalResult]) -> String {
@@ -219,9 +213,9 @@ struct BenchmarkTests {
             let output = rs.reduce(0) { $0 + $1.usage.outputTokens }
             out += "| \(p) | \(passed)/\(rs.count) (\(rs.isEmpty ? 0 : passed * 100 / rs.count)%) | \(steps.isEmpty ? 0 : steps[steps.count / 2]) | \(times.isEmpty ? 0 : Int(times[times.count / 2]))s | \(input) | \(output) |\n"
         }
-        out += "\n## Per task\n\n| Task | Provider | Result | Steps | Time | Tokens in/out | Escalations | Handoffs | Notes |\n|---|---|---|---|---|---|---|---|---|\n"
+        out += "\n## Per task\n\n| Task | Provider | Result | Steps | Time | Tokens in/out | Handoffs | Notes |\n|---|---|---|---|---|---|---|---|\n"
         for r in results {
-            out += "| \(r.task) | \(r.provider) | \(r.success ? "✅" : "❌") | \(r.steps) | \(Int(r.seconds))s | \(r.usage.inputTokens)/\(r.usage.outputTokens) | \(r.escalations) | \(r.handoffs) | \(r.note.replacingOccurrences(of: "|", with: "/")) |\n"
+            out += "| \(r.task) | \(r.provider) | \(r.success ? "✅" : "❌") | \(r.steps) | \(Int(r.seconds))s | \(r.usage.inputTokens)/\(r.usage.outputTokens) | \(r.handoffs) | \(r.note.replacingOccurrences(of: "|", with: "/")) |\n"
         }
         return out
     }

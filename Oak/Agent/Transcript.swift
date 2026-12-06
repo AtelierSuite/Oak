@@ -10,7 +10,6 @@ struct TranscriptStep: Identifiable, Equatable, Sendable {
         case thought(String)
         case toolCall(name: String, input: String, result: String, isError: Bool)
         case handoff(String)
-        case providerSwitch(String)
         case notice(String)
         case error(String)
         case answer(String)

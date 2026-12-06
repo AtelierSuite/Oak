@@ -56,7 +56,7 @@ final class SkillStore {
             try data.write(to: dest)
         }
         let skill = Skill(name: parsed.name, description: parsed.description, allowedDomains: parsed.allowedDomains,
-                          model: parsed.model, argumentsHint: parsed.argumentsHint, body: parsed.body,
+                          argumentsHint: parsed.argumentsHint, body: parsed.body,
                           files: files.keys.filter { $0 != "SKILL.md" }.sorted(), enabled: true,
                           importedAt: .now, sourceFilename: sourceFilename)
         skills.append(skill)

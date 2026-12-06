@@ -20,7 +20,6 @@ struct SkillParserTests {
         #expect(p.name == "order-groceries")
         #expect(p.description == "Re-order my usual groceries")
         #expect(p.allowedDomains == ["shop.example.com", "cdn.example.com"])
-        #expect(p.model == .claude)
         #expect(p.argumentsHint == "<item list>")
         #expect(p.body == "# Instructions\nDo it.")
     }
@@ -28,7 +27,6 @@ struct SkillParserTests {
     @Test func inlineListsAndDefaults() throws {
         let p = try SkillParser.parse("---\nname: a1\ndescription: d\nallowed-domains: [x.com, y.com]\n---\nbody")
         #expect(p.allowedDomains == ["x.com", "y.com"])
-        #expect(p.model == .auto)
     }
 
     @Test func rejectsMissingFrontmatter() {

@@ -38,7 +38,7 @@ final class MockProvider: AgentModelProvider, Sendable {
     private let steps: [Step]
     private let state = Mutex<(index: Int, requests: [Request])>((0, []))
     private let availability: Availability
-    /// Thrown instead of a turn, keyed by turn index (for error/escalation tests).
+    /// Thrown instead of a turn, keyed by turn index (for error tests).
     private let errors: [Int: ProviderError]
 
     init(name: String = "mock",

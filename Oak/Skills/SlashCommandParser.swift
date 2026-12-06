@@ -3,10 +3,9 @@ import Foundation
 /// Parses prompt-bar input (#13). Only a leading `/` starts a command; "a/b" is plain text.
 nonisolated enum SlashCommand: Equatable {
     enum Builtin: String, CaseIterable {
-        case claude, stop
+        case stop
         var summary: String {
             switch self {
-            case .claude: "Run this prompt with Claude"
             case .stop: "Stop the current task"
             }
         }

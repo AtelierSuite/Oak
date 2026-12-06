@@ -10,7 +10,6 @@ struct SettingsTests {
         let keychain = KeychainStore(service: "oak-tests-\(UUID().uuidString)")
         let a = SettingsStore(defaults: UserDefaults(suiteName: suite)!, keychain: keychain)
         a.primaryModel = .claude
-        a.escalationPolicy = .automatic
         a.claudeModel = "claude-sonnet-5-5"
         a.claudeEffort = "high"
         a.claudeEndpoint = "https://gateway.example.com"
@@ -21,7 +20,6 @@ struct SettingsTests {
 
         let b = SettingsStore(defaults: UserDefaults(suiteName: suite)!, keychain: keychain)
         #expect(b.primaryModel == .claude)
-        #expect(b.escalationPolicy == .automatic)
         #expect(b.claudeModel == "claude-sonnet-5-5")
         #expect(b.claudeEffort == "high")
         #expect(b.maxSteps == 25)
