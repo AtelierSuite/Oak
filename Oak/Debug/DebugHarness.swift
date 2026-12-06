@@ -25,6 +25,7 @@ enum DebugHarness {
                 case "handoff": result = try await handoffScenario(app)
                 case "skills": result = try importSampleSkill(app)
                 case "resultPages": result = resultPagesScenario(app)
+                case "steps": result = stepsScenario(app)
                 default: result = ["error": .string("unknown scenario \(name)")]
                 }
             } catch {
@@ -34,6 +35,18 @@ enum DebugHarness {
             try? result.jsonData().write(to: url)
             print("OAK_HARNESS \(name) \(result.jsonString)")
         }
+    }
+
+    static func stepsScenario(_ app: AppModel) -> JSONValue {
+        let t = app.session.transcript
+        t.append(.userPrompt("Find the cheapest flight to Osaka next Friday"))
+        t.append(.thought("I'll start on a flight search site."))
+        t.append(.toolCall(name: "navigate", input: "{\"url\":\"https://example.com/flights\"}", result: "Loaded Flights", isError: false))
+        t.append(.toolCall(name: "type", input: "{\"ref\":\"e12\",\"text\":\"Osaka\"}", result: "Typed", isError: false))
+        t.append(.toolCall(name: "click", input: "{\"ref\":\"e20\"}", result: "Element not found", isError: true))
+        t.append(.notice("Retrying with a fresh snapshot."))
+        t.append(.answer("The cheapest is **¥18,400** on Peach, 07:10 departure."))
+        return ["steps": .number(Double(t.steps.count))]
     }
 
     /// #6: the page is locked while the agent has control, but the agent's input works; in a
