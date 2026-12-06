@@ -49,11 +49,23 @@ enum BrowserTools {
         return result
     }
 
+    private static func defaultSnapshotMode(_ c: ToolContext) -> PageSnapshot.Mode {
+        c.app?.session.activeCapabilities?.prefersCompactSnapshots == true ? .compact : .full
+    }
+
+    /// Appends a snapshot of the newly loaded/active page so the agent doesn't need an extra turn.
+    private static func withSnapshot(_ header: String, _ b: BrowserEngine, _ c: ToolContext) async -> ToolResult {
+        if let snap = try? await b.observer.snapshot(mode: defaultSnapshotMode(c)) {
+            return .text(header + "\n" + pageContent(snap.text, source: snap.url))
+        }
+        return .text(header)
+    }
+
     // MARK: Navigation
 
     static let navigate = ClosureTool(ToolSpec(
         name: "navigate",
-        description: "Load a URL in the browser. Adds https:// when there is no scheme.",
+        description: "Load a URL in the browser and return its snapshot. Adds https:// when there is no scheme.",
         inputSchema: .object(properties: [
             .init("url", .string(description: "URL or domain")),
             .init("new_tab", .boolean(description: "Open it in a new tab (default false)"), required: false),
@@ -66,30 +78,31 @@ enum BrowserTools {
         let before = b.url?.absoluteString
         do {
             let url = try await b.navigate(to: try input.requiredString("url"))
-            return .text("Loaded \(url.absoluteString)\nTitle: \(b.title)" + (before == url.absoluteString ? "\n(Same URL as before.)" : ""))
+            let header = "Loaded \(url.absoluteString)\nTitle: \(b.title)" + (before == url.absoluteString ? "\n(Same URL as before.)" : "")
+            return await withSnapshot(header, b, c)
         } catch BrowserError.navigationTimeout(let u) {
-            return .text("Still loading \(u.absoluteString) after 15s; take a snapshot to see what is there.")
+            return await withSnapshot("Still loading \(u.absoluteString) after 15s.", b, c)
         }
     }
 
-    static let goBack = ClosureTool(ToolSpec(name: "go_back", description: "Go back in history.", requiresPageLock: true)) { _, c in
+    static let goBack = ClosureTool(ToolSpec(name: "go_back", description: "Go back in history and return the page snapshot.", requiresPageLock: true)) { _, c in
         let b = try browser(c)
         guard b.canGoBack else { return .error("There is no previous page") }
         await b.goBack()
-        return .text("Now at \(b.url?.absoluteString ?? "")\nTitle: \(b.title)")
+        return await withSnapshot("Now at \(b.url?.absoluteString ?? "")\nTitle: \(b.title)", b, c)
     }
 
-    static let goForward = ClosureTool(ToolSpec(name: "go_forward", description: "Go forward in history.", requiresPageLock: true)) { _, c in
+    static let goForward = ClosureTool(ToolSpec(name: "go_forward", description: "Go forward in history and return the page snapshot.", requiresPageLock: true)) { _, c in
         let b = try browser(c)
         guard b.canGoForward else { return .error("There is no next page") }
         await b.goForward()
-        return .text("Now at \(b.url?.absoluteString ?? "")\nTitle: \(b.title)")
+        return await withSnapshot("Now at \(b.url?.absoluteString ?? "")\nTitle: \(b.title)", b, c)
     }
 
-    static let reload = ClosureTool(ToolSpec(name: "reload", description: "Reload the page.", requiresPageLock: true)) { _, c in
+    static let reload = ClosureTool(ToolSpec(name: "reload", description: "Reload the page and return its snapshot.", requiresPageLock: true)) { _, c in
         let b = try browser(c)
         await b.reload()
-        return .text("Reloaded \(b.url?.absoluteString ?? "")")
+        return await withSnapshot("Reloaded \(b.url?.absoluteString ?? "")", b, c)
     }
 
     // MARK: Tabs (#51)
@@ -113,14 +126,14 @@ enum BrowserTools {
 
     static let switchTab = ClosureTool(ToolSpec(
         name: "switch_tab",
-        description: "Make a tab active; every other tool then acts on it.",
+        description: "Make a tab active and return its snapshot; every other tool then acts on it.",
         inputSchema: .object(properties: [.init("tab", .string(description: "Tab id from list_tabs, e.g. t2"))]),
         requiresPageLock: true)) { input, c in
         let b = try browser(c)
         guard let id = Self.tabNumber(try input.requiredString("tab")), b.activateTab(id: id) else {
             return .error("No such tab. Open tabs:\n" + tabList(b))
         }
-        return .text("Now on t\(id): \(b.url?.absoluteString ?? "")\nTitle: \(b.title)")
+        return await withSnapshot("Now on t\(id): \(b.url?.absoluteString ?? "")\nTitle: \(b.title)", b, c)
     }
 
     static let closeTab = ClosureTool(ToolSpec(
@@ -148,8 +161,7 @@ enum BrowserTools {
         ]),
         requiresPageLock: false)) { input, c in
         let b = try browser(c)
-        let defaultMode: PageSnapshot.Mode = c.app?.session.activeCapabilities?.prefersCompactSnapshots == true ? .compact : .full
-        let mode = input.string("mode").flatMap(PageSnapshot.Mode.init(rawValue:)) ?? defaultMode
+        let mode = input.string("mode").flatMap(PageSnapshot.Mode.init(rawValue:)) ?? defaultSnapshotMode(c)
         let snap = try await b.observer.snapshot(mode: mode)
         return .text(pageContent(snap.text, source: snap.url))
     }
@@ -199,15 +211,18 @@ enum BrowserTools {
 
     static let type = ClosureTool(ToolSpec(
         name: "type",
-        description: "Type text into an input (by ref or point), or into the focused element. Never use for passwords or codes; use request_secret.",
+        description: "Type text into an input (by ref or point), or into the focused element. Pass submit=true to press Enter right after. Never use for passwords or codes; use request_secret.",
         inputSchema: .object(properties: targetProps + [
             .init("text", .string()),
             .init("clear_first", .boolean(description: "Replace existing text (default true)"), required: false),
+            .init("submit", .boolean(description: "Press Enter after typing to submit the form or search (default false)"), required: false),
         ]),
         requiresPageLock: true)) { input, c in
         let b = try browser(c)
         let t = try target(input, b, required: false)
-        return report(try await b.input.type(try input.requiredString("text"), into: t, clearFirst: input.bool("clear_first") ?? true), b)
+        return report(try await b.input.type(try input.requiredString("text"), into: t,
+                                             clearFirst: input.bool("clear_first") ?? true,
+                                             submit: input.bool("submit") ?? false), b)
     }
 
     static let pressKey = ClosureTool(ToolSpec(

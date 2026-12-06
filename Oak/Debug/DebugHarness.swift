@@ -24,6 +24,7 @@ enum DebugHarness {
                 case "lock": result = try await lockScenario(app)
                 case "handoff": result = try await handoffScenario(app)
                 case "skills": result = try importSampleSkill(app)
+                case "resultPages": result = resultPagesScenario(app)
                 default: result = ["error": .string("unknown scenario \(name)")]
                 }
             } catch {
@@ -112,6 +113,106 @@ enum DebugHarness {
         })
         app.providerResolver = { mock }
         return ["imported": true]
+    }
+
+    /// Drives `ResultPageUITests`: runs the 3 result-page prompts through Oak's real agent loop
+    /// and renders each Markdown result webpage in the main WebView.
+    static func resultPagesScenario(_ app: AppModel) -> JSONValue {
+        app.providerResolver = {
+            MockProvider(name: "resultPages", steps: [
+                // Turn 1: pick the right source page for the user's prompt.
+                MockProvider.dynamic { conv in
+                    let p = (conv.messages.first?.text ?? "").lowercased()
+                    if p.contains("ipados") {
+                        let url = """
+                        data:text/html,<title>iPadOS 27 Compatibility</title><main><h1>iPadOS 27</h1>\
+                        <p>Supported models: iPad Pro (M4 and later), iPad Air (M2 and later), \
+                        iPad mini (A17 Pro and later), and iPad (A16 and later).</p></main>
+                        """
+                        return [.toolCall(ToolCall(id: "r1", name: "navigate", input: ["url": .string(url)])), .turnEnded(.toolUse)]
+                    } else if p.contains("hacker news") {
+                        let url = """
+                        data:text/html,<title>Hacker News</title><main><h1>Hacker News</h1><ol>\
+                        <li><a href="https://example.com/1">Show HN: Oak Agentic Browser</a></li>\
+                        <li><a href="https://example.com/2">Swift 6 Concurrency Deep Dive</a></li>\
+                        <li><a href="https://example.com/3">WebKit Performance Improvements</a></li>\
+                        <li><a href="https://example.com/4">Designing Fast Local-First Apps</a></li>\
+                        <li><a href="https://example.com/5">SQLite Query Planner Internals</a></li>\
+                        </ol></main>
+                        """
+                        return [.toolCall(ToolCall(id: "r1", name: "navigate", input: ["url": .string(url)])), .turnEnded(.toolUse)]
+                    } else {
+                        let url = """
+                        data:text/html,<title>Atelier Releases</title><main><h1>Atelier Releases</h1>\
+                        <p>Atelier Tables: 2.4.0, 2.3.1, 2.3.0</p>\
+                        <p>Libretto: 1.9.2, 1.9.1, 1.9.0</p>\
+                        <p>Dazzle: 3.2.0, 3.1.4, 3.1.3</p></main>
+                        """
+                        return [.toolCall(ToolCall(id: "r1", name: "navigate", input: ["url": .string(url)])), .turnEnded(.toolUse)]
+                    }
+                },
+                // Turn 2: call present_result_page with prompt-tailored Markdown.
+                MockProvider.dynamic { conv in
+                    let p = (conv.messages.first?.text ?? "").lowercased()
+                    if p.contains("ipados") {
+                        let md = """
+                        ## Supported iPad Models
+
+                        iPadOS 27 supports the following iPad models:
+
+                        - **iPad Pro**: M4 and later
+                        - **iPad Air**: M2 and later
+                        - **iPad mini**: A17 Pro and later
+                        - **iPad**: A16 and later
+                        """
+                        return [.toolCall(ToolCall(id: "r2", name: "present_result_page", input: [
+                            "title": "iPads Supporting iPadOS 27",
+                            "markdown": .string(md),
+                        ])), .turnEnded(.toolUse)]
+                    } else if p.contains("hacker news") {
+                        let md = """
+                        Here are the top 5 stories currently on Hacker News:
+
+                        1. [Show HN: Oak Agentic Browser](https://example.com/1)
+                        2. [Swift 6 Concurrency Deep Dive](https://example.com/2)
+                        3. [WebKit Performance Improvements](https://example.com/3)
+                        4. [Designing Fast Local-First Apps](https://example.com/4)
+                        5. [SQLite Query Planner Internals](https://example.com/5)
+                        """
+                        return [.toolCall(ToolCall(id: "r2", name: "present_result_page", input: [
+                            "title": "Top 5 Hacker News Headlines",
+                            "markdown": .string(md),
+                        ])), .turnEnded(.toolUse)]
+                    } else {
+                        let md = """
+                        | App | Latest | Previous | Third-Latest |
+                        | :--- | :---: | :---: | :---: |
+                        | **Atelier Tables** | `2.4.0` | `2.3.1` | `2.3.0` |
+                        | **Libretto** | `1.9.2` | `1.9.1` | `1.9.0` |
+                        | **Dazzle** | `3.2.0` | `3.1.4` | `3.1.3` |
+                        """
+                        return [.toolCall(ToolCall(id: "r2", name: "present_result_page", input: [
+                            "title": "Latest Atelier App Versions",
+                            "markdown": .string(md),
+                        ])), .turnEnded(.toolUse)]
+                    }
+                },
+                // Turn 3: concise final answer.
+                MockProvider.dynamic { conv in
+                    let p = (conv.messages.first?.text ?? "").lowercased()
+                    let summary: String
+                    if p.contains("ipados") {
+                        summary = "Presented the list of iPads supporting iPadOS 27."
+                    } else if p.contains("hacker news") {
+                        summary = "Presented the top 5 Hacker News headlines."
+                    } else {
+                        summary = "Presented the last 3 versions of Atelier Tables, Libretto, and Dazzle in a table."
+                    }
+                    return [.textDelta(summary), .turnEnded(.endTurn)]
+                },
+            ])
+        }
+        return ["ready": true]
     }
 
     /// #5 spike: do NSEvents sent to the web view arrive as trusted input?

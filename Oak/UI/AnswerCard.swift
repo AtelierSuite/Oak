@@ -3,8 +3,11 @@ import SwiftUI
 /// The agent's final answer, shown above the bottom bar (#3).
 struct AnswerCard: View {
     let markdown: String
+    let canFollowUp: Bool
+    let onFollowUp: () -> Void
     let onShowSteps: () -> Void
     let onDismiss: () -> Void
+    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -13,6 +16,16 @@ struct AnswerCard: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.tint)
                 Spacer()
+                Button(action: copyAnswer) {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(.footnote)
+                        .foregroundStyle(copied ? .green : .secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Copy answer")
+                .accessibilityIdentifier("copyAnswer")
                 Button(action: onDismiss) {
                     Image(systemName: "xmark")
                         .font(.footnote.weight(.semibold))
@@ -32,14 +45,34 @@ struct AnswerCard: View {
             .frame(maxHeight: 260)
             .fixedSize(horizontal: false, vertical: true)
 
-            Button("Show steps", action: onShowSteps)
-                .font(.footnote)
-                .accessibilityIdentifier("showSteps")
+            HStack(spacing: 16) {
+                if canFollowUp {
+                    Button(action: onFollowUp) {
+                        Label("Follow up", systemImage: "arrow.turn.down.right")
+                    }
+                    .font(.footnote.weight(.medium))
+                    .accessibilityIdentifier("followUp")
+                }
+                Button("Show steps", action: onShowSteps)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("showSteps")
+                Spacer()
+            }
         }
         .padding(14)
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("answerCard")
+    }
+
+    private func copyAnswer() {
+        Clipboard.copy(markdown)
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            copied = false
+        }
     }
 
     static func render(_ markdown: String) -> AttributedString {

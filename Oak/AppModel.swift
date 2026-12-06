@@ -31,6 +31,8 @@ final class AppModel {
     var presentedSheet: MenuSheet?
     /// Whether the prompt bar has keyboard focus.
     var promptIsFocused = false
+    /// When true, the next submitted prompt continues the previous conversation instead of starting fresh.
+    var continuingNextPrompt = false
     /// Incremented to ask the prompt bar to take focus (⌘L, "Run" on a skill).
     private(set) var promptFocusRequest = 0
 
@@ -155,12 +157,44 @@ final class AppModel {
     /// Prompts waiting for the running task to finish, oldest first.
     var queuedPrompts: [QueuedPrompt] = []
 
-    /// Sends the prompt bar: a skill, a built-in, or a plain prompt.
+    /// Recognizes input that is clearly a direct URL (e.g. `https://example.com`, `example.com/path`,
+    /// `localhost:3000`) so the prompt bar can navigate instantly without invoking the agent.
+    nonisolated static func directURL(for input: String) -> URL? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("/"),
+              trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+            guard let url = URL(string: trimmed), let host = url.host(), !host.isEmpty else { return nil }
+            return url
+        }
+        if lower.hasPrefix("localhost:") || lower == "localhost" || lower.hasPrefix("localhost/") {
+            return URL(string: "http://" + trimmed)
+        }
+        guard let url = URL(string: "https://" + trimmed),
+              let host = url.host(), host.contains("."), !host.hasPrefix("."), !host.hasSuffix(".") else { return nil }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count >= 2,
+              labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } }),
+              let tld = labels.last, tld.count >= 2, tld.count <= 24,
+              tld.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }
+        return url
+    }
+
+    /// Sends the prompt bar: a direct URL, a skill, a built-in, or a plain prompt.
     ///
     /// While the agent works, a plain prompt steers it (the model reads it before its next
     /// turn), and `queue` (or a command, which can't steer) holds it until the task finishes.
     func submitPrompt(queue: Bool = false) {
         let text = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !session.isRunning, selectedCommand == nil, !continuingNextPrompt,
+           let url = Self.directURL(for: text) {
+            promptText = ""
+            promptError = nil
+            session.finalAnswer = nil
+            Task { _ = try? await browser.navigate(to: url.absoluteString) }
+            return
+        }
         let command: SlashCommand
         if let name = selectedCommand {
             command = SlashCommandParser.parse("/\(name) \(text)", skillNames: Set(skills.enabledSkills.map(\.name)))
@@ -185,11 +219,21 @@ final class AppModel {
                 let shown = selectedCommand.map { "/\($0)" + (text.isEmpty ? "" : " " + text) } ?? text
                 queuedPrompts.append(QueuedPrompt(text: shown, command: command))
             } else {
-                run(command, continuing: false)
+                let continuing = continuingNextPrompt
+                continuingNextPrompt = false
+                run(command, continuing: continuing)
             }
         }
         promptText = ""
         selectedCommand = nil
+    }
+
+    /// Prepares the prompt bar for a follow-up question in the current conversation.
+    func beginFollowUp() {
+        continuingNextPrompt = true
+        selectedCommand = nil
+        promptError = nil
+        focusPrompt()
     }
 
     private func run(_ command: SlashCommand, continuing: Bool) {

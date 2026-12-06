@@ -289,7 +289,14 @@ nonisolated enum AppleCompaction {
                 entries.append(.step(step(call, r)))
             }
             if m.role == .system, !m.text.isEmpty { entries.append(.note("App instruction: \(m.text)")) }
-            if m.role == .user, m.toolResults.isEmpty, !m.text.isEmpty, m.text != task { entries.append(.note("User: \(m.text)")) }
+            if m.role == .user, m.toolResults.isEmpty, !m.text.isEmpty, m.text != task {
+                if m.text.hasPrefix(AgentSession.initialPagePrefix) {
+                    let body = AgentSession.stripPageWrapper(String(m.text.dropFirst(AgentSession.initialPagePrefix.count)))
+                    entries.append(.step(AppleContextCompactor.Step(name: "snapshot", input: "{}", result: body)))
+                } else {
+                    entries.append(.note("User: \(m.text)"))
+                }
+            }
         }
         return (task, entries)
     }

@@ -23,7 +23,9 @@ nonisolated struct VerificationTracker: Sendable {
             return
         }
         switch name {
-        case "type", "select_option":
+        case "type":
+            if input.bool("submit") == true { needsCheck = true; armed = false } else { armed = true }
+        case "select_option":
             armed = true
         case "click":
             if armed { needsCheck = true; armed = false }

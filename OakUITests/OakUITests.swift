@@ -165,3 +165,63 @@ final class SkillsUITests: XCTestCase {
         _ = row
     }
 }
+
+final class ResultPageUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    private func promptField(_ app: XCUIApplication) -> XCUIElement {
+        app.textViews["promptField"].exists ? app.textViews["promptField"] : app.textFields["promptField"]
+    }
+
+    @MainActor
+    private func runPrompt(_ prompt: String, expectedHeading: String, expectedContent: String, in app: XCUIApplication) {
+        let field = promptField(app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText(prompt)
+        app.buttons["submitButton"].tap()
+
+        let card = app.otherElements["answerCard"]
+        XCTAssertTrue(card.waitForExistence(timeout: 15), "task finishes and shows answer card")
+
+        // Dismiss the answer card so the full rendered Markdown result page is clearly visible.
+        let dismiss = app.buttons["dismissAnswer"]
+        if dismiss.waitForExistence(timeout: 3) { dismiss.tap() }
+
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(web.staticTexts[expectedHeading].waitForExistence(timeout: 10),
+                      "result page displays heading '\(expectedHeading)'")
+        let match = web.descendants(matching: .any).containing(NSPredicate(format: "label CONTAINS %@", expectedContent)).firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 10),
+                      "result page displays content '\(expectedContent)'")
+        // Pause briefly so each rendered page is clearly legible in screen recordings.
+        Thread.sleep(forTimeInterval: 2.0)
+    }
+
+    @MainActor
+    func testResultPagesForThreePrompts() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-OakHarness", "resultPages"]
+        app.launch()
+
+        // Let the harness attach the mock provider.
+        Thread.sleep(forTimeInterval: 2.0)
+
+        runPrompt("What iPads support iPadOS 27?",
+                  expectedHeading: "iPads Supporting iPadOS 27",
+                  expectedContent: "iPad Pro",
+                  in: app)
+
+        runPrompt("Gather the top 5 headlines on Hacker News",
+                  expectedHeading: "Top 5 Hacker News Headlines",
+                  expectedContent: "Show HN: Oak Agentic Browser",
+                  in: app)
+
+        runPrompt("List last 3 Atelier Tables, Libretto, Dazzle versions in a table",
+                  expectedHeading: "Latest Atelier App Versions",
+                  expectedContent: "Atelier Tables",
+                  in: app)
+    }
+}

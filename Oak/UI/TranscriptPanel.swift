@@ -12,10 +12,29 @@ struct TranscriptPanel: View {
                     ContentUnavailableView("No steps yet", systemImage: "list.bullet.rectangle",
                                            description: Text("Ask Oak something to see what it does here."))
                 } else {
-                    List(app.session.transcript.steps) { step in
-                        TranscriptRow(step: step)
+                    ScrollViewReader { proxy in
+                        List {
+                            ForEach(app.session.transcript.steps) { step in
+                                TranscriptRow(step: step)
+                                    .id(step.id)
+                            }
+                            if let summary = usageSummary {
+                                Text(summary)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                    .listRowSeparator(.hidden)
+                            }
+                        }
+                        .listStyle(.plain)
+                        .onChange(of: app.session.transcript.steps.count) { _, _ in
+                            if let last = app.session.transcript.steps.last {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    proxy.scrollTo(last.id, anchor: .bottom)
+                                }
+                            }
+                        }
                     }
-                    .listStyle(.plain)
                 }
             }
             .navigationTitle("Steps")
@@ -41,6 +60,18 @@ struct TranscriptPanel: View {
         #else
         .frame(minWidth: 480, minHeight: 420)
         #endif
+    }
+
+    private var usageSummary: String? {
+        var parts: [String] = []
+        if app.session.stepCount > 0 {
+            parts.append("\(app.session.stepCount) \(app.session.stepCount == 1 ? "step" : "steps")")
+        }
+        let u = app.session.usage
+        if u.inputTokens > 0 || u.outputTokens > 0 {
+            parts.append("\(u.inputTokens.formatted()) in · \(u.outputTokens.formatted()) out")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
