@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Sheets for ask_user and confirm_action (#7, #15).
+/// Sheets for ask_user and secrets (#7). confirm_action shows in `AgentTopBar`.
 struct AgentPromptSheets: ViewModifier {
     @Environment(AppModel.self) private var app
 
@@ -11,9 +11,6 @@ struct AgentPromptSheets: ViewModifier {
             }
             .sheet(item: Binding(get: { app.secrets.pending }, set: { if $0 == nil && app.secrets.pending != nil { app.secrets.answer(nil) } })) { r in
                 SecretSheet(request: r) { app.secrets.answer($0) }
-            }
-            .sheet(item: Binding(get: { app.session.pendingConfirmation }, set: { if $0 == nil && app.session.pendingConfirmation != nil { app.session.answerConfirmation(false) } })) { c in
-                ConfirmationSheet(confirmation: c) { app.session.answerConfirmation($0) }
             }
     }
 }
@@ -52,40 +49,5 @@ private struct QuestionSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-    }
-}
-
-private struct ConfirmationSheet: View {
-    let confirmation: AgentSession.ActionConfirmation
-    let decide: (Bool) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("Confirm this action", systemImage: "checkmark.shield")
-                .font(.title3.bold())
-            Text(confirmation.summary)
-                .font(.body)
-                .fixedSize(horizontal: false, vertical: true)
-            if !confirmation.host.isEmpty {
-                Label(confirmation.host, systemImage: "globe")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            Text("Oak will only do exactly this. Decline if anything looks wrong.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            HStack {
-                Button("Decline", role: .cancel) { decide(false) }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("declineAction")
-                Spacer()
-                Button("Approve") { decide(true) }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("approveAction")
-            }
-        }
-        .padding(24)
-        .presentationDetents([.medium])
-        .interactiveDismissDisabled()
     }
 }

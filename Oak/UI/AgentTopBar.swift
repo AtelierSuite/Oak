@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The one bar at the top of the page for everything about the current task: what the agent is
-/// doing (tap to expand the steps in place), Take over while it browses, and the "Your turn" banner
-/// during a handoff. Hidden until the first task.
+/// doing (tap to expand the steps in place), Take over while it browses, the confirm_action prompt
+/// and the "Your turn" banner during a handoff. Hidden until the first task.
 ///
 /// `ControlOverlay` only draws the glow and blocks the page; its controls live here so the top
 /// of the screen never shows two stacked capsules.
@@ -15,13 +15,17 @@ struct AgentTopBar: View {
 
     var body: some View {
         Group {
-            if case .handoff(let reason) = app.arbiter.state {
+            if let confirmation = app.session.pendingConfirmation {
+                ConfirmationBanner(confirmation: confirmation) { app.session.answerConfirmation($0) }
+                    .padding(padding)
+            } else if case .handoff(let reason) = app.arbiter.state {
                 HandoffBanner(reason: reason).padding(padding)
             } else if hasContent {
                 statusBar.padding(padding)
             }
         }
         .animation(.snappy, value: app.arbiter.state)
+        .animation(.snappy, value: app.session.pendingConfirmation)
         .animation(.snappy, value: isWorking)
         .animation(.snappy, value: isExpanded)
         .confirmationDialog("Take over from Oak?", isPresented: $confirmTakeOver, titleVisibility: .visible) {
@@ -133,6 +137,48 @@ private struct HandoffBanner: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("handoffBanner")
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}
+
+/// confirm_action (#15): what Oak is about to do, on which site, with Approve and Decline.
+private struct ConfirmationBanner: View {
+    let confirmation: AgentSession.ActionConfirmation
+    let decide: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label {
+                Text("Confirm this action").fontWeight(.semibold)
+            } icon: {
+                Image(systemName: "checkmark.shield.fill").foregroundStyle(.tint)
+            }
+            .font(.subheadline)
+            Text(confirmation.summary)
+                .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
+            if !confirmation.host.isEmpty {
+                Label(confirmation.host, systemImage: "globe")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            Text("Oak will only do exactly this. Decline if anything looks wrong.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("Approve") { decide(true) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("approveAction")
+                Button("Decline", role: .cancel) { decide(false) }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("declineAction")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: 520, alignment: .leading)
+        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("confirmationBanner")
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 }
