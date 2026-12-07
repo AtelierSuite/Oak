@@ -15,6 +15,9 @@ struct BrowserScreen: View {
                 .environment(app)
         }
         .modifier(AgentPromptSheets())
+        #if DEBUG
+        .screenshotAppearance()
+        #endif
         #if os(macOS)
         .dropDestination(for: URL.self) { urls, _ in
             let skills = urls.filter { ["md", "markdown", "zip"].contains($0.pathExtension.lowercased()) || $0.hasDirectoryPath }
@@ -29,6 +32,7 @@ struct BrowserScreen: View {
             #endif
             #if DEBUG
             DebugHarness.runIfRequested(app: app)
+            ScreenshotStage.stageIfRequested(app: app)
             #endif
         }
     }

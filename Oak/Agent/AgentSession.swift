@@ -667,3 +667,9 @@ final class AgentSession {
         }
     }
 }
+
+#if DEBUG
+extension AgentSession {
+    func setStatusForScreenshot(_ text: String) { statusText = text }
+}
+#endif
