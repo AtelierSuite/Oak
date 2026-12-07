@@ -1,12 +1,10 @@
 import SwiftUI
 
-/// The main screen. On iOS and iPadOS, tabs (`TabbedBrowser`) each with the prompt bar in
-/// their glass bottom bar (#3); on macOS, the prompt bar in the window toolbar. Agent progress
-/// and controls sit in one top bar.
+/// The main screen: tabs (`TabbedBrowser`), with the prompt bar in each tab's glass bottom bar
+/// on iPhone (#3) and in the toolbar's omnibox on iPad and Mac. Agent progress and controls sit
+/// in one top bar.
 struct BrowserScreen: View {
     @Environment(AppModel.self) private var app
-    @State private var stepsExpanded = false
-    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         content
@@ -24,9 +22,6 @@ struct BrowserScreen: View {
         #endif
         .onExitCommandIfAvailable { if app.session.isRunning { app.session.stop() } }
         .task {
-            #if os(macOS)
-            if app.browser.url == nil { app.browser.loadWelcomePage() }
-            #endif
             #if DEBUG
             DebugHarness.runIfRequested(app: app)
             #endif
@@ -35,75 +30,9 @@ struct BrowserScreen: View {
 }
 
 private extension BrowserScreen {
-    var webView: some View {
-        WebViewContainer(active: app.browser.webView)
-            .accessibilityIdentifier("webView")
-    }
-
-    /// Pinned to the top of the visible page: under the top bar, not under the status bar.
-    var loadingBar: some View {
-        LoadingBar(progress: app.browser.estimatedProgress, isLoading: app.browser.isLoading)
-            .frame(maxHeight: .infinity, alignment: .top)
-    }
-
-    var answerCard: some View {
-        AnswerCard(markdown: app.session.finalAnswer ?? "",
-                   canFollowUp: !app.session.isRunning && !app.session.conversation.messages.isEmpty,
-                   onFollowUp: { app.beginFollowUp() },
-                   onShowSteps: { stepsExpanded = true },
-                   onDismiss: { app.session.finalAnswer = nil })
-    }
-
-    #if os(iOS)
     var content: some View {
         TabbedBrowser()
     }
-    #else
-    /// macOS: the prompt bar and menu live in the window toolbar; agent progress and slash
-    /// suggestions drop down under it, and the answer floats at the bottom of the page.
-    var content: some View {
-        ZStack {
-            webView
-
-            loadingBar
-
-            ControlOverlay()
-
-            VStack(spacing: 6) {
-                AgentTopBar(isExpanded: $stepsExpanded)
-                    .padding(.horizontal, 12)
-                SlashAutocompleteHost()
-            }
-            .padding(.top, 8)
-            .frame(maxWidth: 640)
-            .frame(maxHeight: .infinity, alignment: .top)
-
-            VStack {
-                if app.session.finalAnswer != nil {
-                    answerCard.transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 12)
-            .frame(maxWidth: 720)
-            .frame(maxHeight: .infinity, alignment: .bottom)
-            .animation(.snappy, value: app.session.finalAnswer)
-        }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                PromptBar()
-                    .frame(minWidth: 320, idealWidth: 560, maxWidth: 720)
-            }
-            ToolbarItemGroup(placement: .navigation) {
-                BrowserNavigationButtons()
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
-                BrowserPageButtons()
-            }
-        }
-        .navigationTitle(app.browser.title.isEmpty ? "Oak" : app.browser.title)
-    }
-    #endif
 }
 
 /// A thin progress bar at the top of the web view while a page loads.

@@ -4,6 +4,14 @@ import SwiftUI
 struct OakApp: App {
     @State private var app = AppModel()
 
+    #if os(macOS)
+    init() {
+        // Oak's own tab strip holds the tabs; AppKit's window tabs (and their overview) would
+        // be a second set.
+        NSWindow.allowsAutomaticWindowTabbing = false
+    }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             BrowserScreen()
@@ -14,16 +22,24 @@ struct OakApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1100, height: 780)
+        // The tab toolbar is drawn in the content, beside the window controls, as on iPad.
+        .windowStyle(.hiddenTitleBar)
         #endif
         .commands {
-            #if os(iOS)
+            #if os(macOS)
+            CommandGroup(after: .appSettings) {
+                Button("Skills…") { app.presentedSheet = .skills }
+            }
+            #endif
             CommandGroup(after: .newItem) {
                 Button("New Tab") { app.openNewTab() }
                     .keyboardShortcut("t", modifiers: .command)
                 Button("Close Tab") { app.closeSelectedTab() }
                     .keyboardShortcut("w", modifiers: .command)
+                #if os(iOS)
                 Button(app.tabStore.isShowingTabSwitcher ? "Hide All Tabs" : "Show All Tabs") { app.toggleTabOverview() }
                     .keyboardShortcut("\\", modifiers: [.command, .shift])
+                #endif
                 Button("Show Previous Tab") { app.selectAdjacentTab(-1) }
                     .keyboardShortcut("[", modifiers: [.command, .shift])
                 Button("Show Next Tab") { app.selectAdjacentTab(1) }
@@ -41,7 +57,6 @@ struct OakApp: App {
                     .keyboardShortcut("r", modifiers: .command)
                     .disabled(locked)
             }
-            #endif
             CommandGroup(after: .textEditing) {
                 Button("Focus Prompt Bar") { app.focusPrompt() }
                     .keyboardShortcut("l", modifiers: .command)

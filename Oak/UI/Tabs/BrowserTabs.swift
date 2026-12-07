@@ -1,4 +1,3 @@
-#if os(iOS)
 import EnhancedNavigation
 import Foundation
 
@@ -120,4 +119,3 @@ final class BrowserTabSync: BrowserTabObserver {
         }
     }
 }
-#endif
