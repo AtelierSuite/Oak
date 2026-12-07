@@ -1,8 +1,6 @@
 import Foundation
 import Observation
-#if os(iOS)
 import EnhancedNavigation
-#endif
 
 /// App-wide state, injected through the SwiftUI environment.
 @MainActor
@@ -34,18 +32,13 @@ final class AppModel {
     var presentedSheet: MenuSheet?
     /// Whether the prompt bar has keyboard focus.
     var promptIsFocused = false {
-        didSet {
-            #if os(iOS)
-            if oldValue, !promptIsFocused { omniboxEditing = false }
-            #endif
-        }
+        didSet { if oldValue, !promptIsFocused { omniboxEditing = false } }
     }
     /// When true, the next submitted prompt continues the previous conversation instead of starting fresh.
     var continuingNextPrompt = false
     /// Incremented to ask the prompt bar to take focus (⌘L, "Run" on a skill).
     private(set) var promptFocusRequest = 0
 
-    #if os(iOS)
     /// The tab UI's tabs (EnhancedNavigation); each maps to one of `browser`'s web views.
     let tabStore = BrowserTabStore.restoredForOak()
     @ObservationIgnored private var tabSync: BrowserTabSync?
@@ -60,7 +53,7 @@ final class AppModel {
         return sync
     }
 
-    /// iPad: the toolbar omnibox shows the prompt field instead of the page title.
+    /// iPad and Mac: the toolbar omnibox shows the prompt field instead of the page title.
     var omniboxEditing = false {
         didSet { if oldValue, !omniboxEditing { promptIsFocused = false } }
     }
@@ -97,7 +90,6 @@ final class AppModel {
             tabStore.showTabSwitcher()
         }
     }
-    #endif
 
     init(settings: SettingsStore = SettingsStore(),
          browser: BrowserEngine = BrowserEngine(),
@@ -252,9 +244,7 @@ final class AppModel {
             promptError = nil
             session.finalAnswer = nil
             promptIsFocused = false
-            #if os(iOS)
             omniboxEditing = false
-            #endif
             Task { _ = try? await browser.navigate(to: url.absoluteString) }
             return
         }
@@ -326,9 +316,7 @@ final class AppModel {
 
     func focusPrompt(prefill: String? = nil) {
         if let prefill { promptText = prefill }
-        #if os(iOS)
         if TabbedBrowser.usesWideLayout { omniboxEditing = true }
-        #endif
         promptFocusRequest += 1
     }
 }

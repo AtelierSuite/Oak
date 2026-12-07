@@ -1,23 +1,30 @@
-#if os(iOS)
 import EnhancedNavigation
 import SwiftUI
 
-/// iOS and iPadOS: every tab is a web view; the tab overview zooms out of the page
-/// (EnhancedNavigation). On iPhone each tab has a bottom bar with the prompt as its omnibox; on
-/// iPad a Safari-style toolbar and tab strip sit at the top, and the prompt opens in the
-/// toolbar's omnibox. The selected tab is the one the agent works in.
+/// Every tab is a web view (EnhancedNavigation). On iPhone each tab has a bottom bar with the
+/// prompt as its omnibox; on iPad and Mac a Safari-style toolbar and tab strip sit at the top,
+/// and the prompt opens in the toolbar's omnibox. iPhone and iPad have a tab overview that
+/// zooms out of the page; Mac doesn't. The selected tab is the one the agent works in.
 struct TabbedBrowser: View {
     @Environment(AppModel.self) private var app
 
     /// Matches `AdaptiveTabContainer`, which picks its wide layout by idiom.
-    static var usesWideLayout: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    static var usesWideLayout: Bool {
+        #if os(macOS)
+        true
+        #else
+        UIDevice.current.userInterfaceIdiom == .pad
+        #endif
+    }
 
     var body: some View {
         let store = app.tabStore
         Group {
             if Self.usesWideLayout {
                 AdaptiveTabContainer(store: store, cardCornerRadius: TabSwitcherCardMetrics.cornerRadius) {
+                    #if os(iOS)
                     BrowserTabOverview()
+                    #endif
                 } page: { _ in
                     tabs
                 } tabLabel: { tab in
@@ -30,7 +37,14 @@ struct TabbedBrowser: View {
                     SlashSuggestionList()
                         .padding(6)
                 }
+                #if os(macOS)
+                // The tab strip is the way between tabs on Mac.
+                .tabOverviewDisabled()
+                // Up into the hidden title bar, beside the window controls.
+                .ignoresSafeArea(.container, edges: .top)
+                #endif
             } else {
+                #if os(iOS)
                 TabZoomContainer(store: store, cardCornerRadius: TabSwitcherCardMetrics.cornerRadius) {
                     BrowserTabOverview()
                 } page: { _ in
@@ -40,6 +54,7 @@ struct TabbedBrowser: View {
                         .ignoresSafeArea(.container, edges: .bottom)
                 }
                 .ignoresSafeArea(.container, edges: .bottom)
+                #endif
             }
         }
         .onTabSelectionChange(in: store) { _, newTabID in
@@ -61,6 +76,7 @@ struct TabbedBrowser: View {
     }
 }
 
+#if os(iOS)
 /// The tab overview, with Skills and Settings in its top bar.
 private struct BrowserTabOverview: View {
     @Environment(AppModel.self) private var app
@@ -81,6 +97,7 @@ private struct BrowserTabOverview: View {
         }
     }
 }
+#endif
 
 /// One tab: its web view under the agent's top bar, with the tab's bottom bar on iPhone. On iPad
 /// the page's items (Forward, Reload, Share) go to the top toolbar instead.
@@ -92,6 +109,7 @@ private struct BrowserTabPage: View {
         let stack = NavigationStack(path: app.tabStore.pathBinding(for: tabID)) {
             BrowserTabContent(tabID: tabID)
         }
+        #if os(iOS)
         if TabbedBrowser.usesWideLayout {
             stack.registersTabBarItems(for: tabID, in: app.tabStore)
         } else {
@@ -99,6 +117,9 @@ private struct BrowserTabPage: View {
                 BrowserBottomBar(tabID: tabID, items: items)
             }
         }
+        #else
+        stack.registersTabBarItems(for: tabID, in: app.tabStore)
+        #endif
     }
 }
 
@@ -118,7 +139,11 @@ private struct BrowserTabContent: View {
                     WebViewContainer(active: webView)
                         .accessibilityIdentifier("webView")
                 } else {
+                    #if os(iOS)
                     Color(uiColor: .systemBackground)
+                    #else
+                    Color(nsColor: .windowBackgroundColor)
+                    #endif
                 }
             }
             .ignoresSafeArea()
@@ -174,7 +199,12 @@ private struct BrowserTabContent: View {
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
+        #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
+        #else
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        #endif
         .tabOmniboxAccessory(isEnabled: shareURL(webView) != nil) {
             if let url = shareURL(webView) {
                 ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
@@ -202,6 +232,7 @@ private struct BrowserTabContent: View {
     }
 }
 
+#if os(iOS)
 /// A tab's bar: Back (hold for Forward and Reload), the prompt field as the omnibox (swipe it
 /// to change tabs, or up for the overview), and Tabs (hold for New Tab and Close Tab). While
 /// the field is being edited it takes the whole bar.

@@ -27,9 +27,7 @@ targets:
       - path: Oak
         type: syncedFolder
     dependencies:
-      # iOS and iPadOS only: the package has no native macOS target.
       - package: EnhancedNavigation
-        destinationFilters: [iOS]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tsubuzaki.Oak

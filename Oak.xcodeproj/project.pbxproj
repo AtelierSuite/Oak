@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		6BF9354EE28ABB4B59A9E051 /* EnhancedNavigation in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, ); productRef = E6E339AA521F9CD73DFB37DD /* EnhancedNavigation */; };
+		6BF9354EE28ABB4B59A9E051 /* EnhancedNavigation in Frameworks */ = {isa = PBXBuildFile; productRef = E6E339AA521F9CD73DFB37DD /* EnhancedNavigation */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
