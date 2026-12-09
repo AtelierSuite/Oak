@@ -11,10 +11,16 @@ struct AgentTopBar: View {
     @Binding var isExpanded: Bool
     /// Space around the bar when it shows; none when it's hidden, so it adds no inset.
     var padding = EdgeInsets()
+    /// The height the page should leave clear: the whole bar, but only the header while the
+    /// steps are expanded, so expanding floats over the page instead of pushing it down.
+    var onInsetChange: (CGFloat) -> Void = { _ in }
+    var maxStepsHeight: CGFloat = 420
     @State private var confirmTakeOver = false
+    @State private var headerHeight: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
             if let confirmation = app.session.pendingConfirmation {
                 ConfirmationBanner(confirmation: confirmation) { app.session.answerConfirmation($0) }
                     .padding(padding)
@@ -24,6 +30,9 @@ struct AgentTopBar: View {
                 statusBar.padding(padding)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0; reportInset() }
+        .onChange(of: headerHeight) { reportInset() }
+        .onChange(of: showsExpandedSteps) { reportInset() }
         .animation(.snappy, value: app.arbiter.state)
         .animation(.snappy, value: app.session.pendingConfirmation)
         .animation(.snappy, value: isWorking)
@@ -34,6 +43,16 @@ struct AgentTopBar: View {
         } message: {
             Text("Oak will stop the current task and you'll have control of the page.")
         }
+    }
+
+    private var showsExpandedSteps: Bool {
+        guard isExpanded, hasContent, app.session.pendingConfirmation == nil else { return false }
+        if case .handoff = app.arbiter.state { return false }
+        return true
+    }
+
+    private func reportInset() {
+        onInsetChange(showsExpandedSteps ? padding.top + headerHeight + padding.bottom : barHeight)
     }
 
     private var isWorking: Bool { app.session.isRunning || app.arbiter.state == .agent }
@@ -53,12 +72,14 @@ struct AgentTopBar: View {
     private var statusBar: some View {
         VStack(spacing: 0) {
             header
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
             if isExpanded {
                 Divider().padding(.horizontal, 14)
-                TranscriptList()
+                TranscriptList(maxHeight: maxStepsHeight)
             }
         }
         .frame(maxWidth: isExpanded ? .infinity : nil)
+        .clipShape(.rect(cornerRadius: isExpanded ? Self.expandedRadius : Self.height / 2))
         .glassEffect(.regular, in: .rect(cornerRadius: isExpanded ? Self.expandedRadius : Self.height / 2))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("agentPill")
@@ -77,6 +98,8 @@ struct AgentTopBar: View {
                         .foregroundStyle(isWorking ? .primary : .secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        // Swap the words outright; a crossfade ghosts "Show steps" over "Steps".
+                        .contentTransition(.identity)
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)

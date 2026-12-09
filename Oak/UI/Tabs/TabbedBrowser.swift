@@ -127,6 +127,8 @@ private struct BrowserTabContent: View {
     @Environment(AppModel.self) private var app
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var stepsExpanded = false
+    @State private var topBarInset: CGFloat = 0
+    @State private var pageHeight: CGFloat = 0
     let tabID: UUID
 
     var body: some View {
@@ -190,10 +192,20 @@ private struct BrowserTabContent: View {
                                           bottom: insets.bottom,
                                           right: ltr ? insets.trailing : insets.leading)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+        // The bar floats over the page; only its collapsed height insets the page, so expanding
+        // the steps never moves or re-insets the web view.
         .safeAreaBar(edge: .top) {
             if isActive {
+                Color.clear.frame(height: topBarInset)
+            }
+        }
+        .overlay(alignment: .top) {
+            if isActive {
                 AgentTopBar(isExpanded: $stepsExpanded,
-                            padding: EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+                            padding: EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16),
+                            onInsetChange: { topBarInset = $0 },
+                            maxStepsHeight: min(420, max(120, pageHeight - 16)))
                     .frame(maxWidth: 640)
                     .frame(maxWidth: .infinity)
             }
