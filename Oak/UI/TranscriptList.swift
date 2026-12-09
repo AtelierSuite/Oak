@@ -72,12 +72,9 @@ private struct TranscriptRow: View {
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 3) {
                 content
-                HStack(spacing: 6) {
-                    Text(step.date, style: .time)
-                    if let p = step.provider { Text(verbatim: "· " + p.description) }
-                }
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                Text(step.date, style: .time)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
             }
         }
         .padding(.vertical, 2)
