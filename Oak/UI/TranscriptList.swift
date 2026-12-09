@@ -4,7 +4,6 @@ import SwiftUI
 struct TranscriptList: View {
     @Environment(AppModel.self) private var app
     var maxHeight: CGFloat = 420
-    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         if app.session.transcript.isEmpty {
@@ -14,38 +13,51 @@ struct TranscriptList: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
         } else {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        ForEach(app.session.transcript.steps) { step in
-                            TranscriptRow(step: step)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .id(step.id)
+            // Sized in the same layout pass as the bar, so opening reveals the list in place
+            // rather than growing it after a measurement and scrolling it into position.
+            ViewThatFits(in: .vertical) {
+                rows(lazy: false)
+                ScrollViewReader { proxy in
+                    ScrollView { rows(lazy: true) }
+                        .defaultScrollAnchor(.bottom)
+                        .onChange(of: app.session.transcript.steps.count) { _, _ in
+                            if let last = app.session.transcript.steps.last {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    proxy.scrollTo(last.id, anchor: .bottom)
+                                }
+                            }
                         }
-                        if let summary = usageSummary {
-                            Text(summary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-                }
-                .frame(height: min(max(contentHeight, 1), maxHeight))
-                .scrollBounceBehavior(.basedOnSize)
-                .onAppear {
-                    if let last = app.session.transcript.steps.last { proxy.scrollTo(last.id, anchor: .bottom) }
-                }
-                .onChange(of: app.session.transcript.steps.count) { _, _ in
-                    if let last = app.session.transcript.steps.last {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(last.id, anchor: .bottom)
-                        }
-                    }
                 }
             }
+            .frame(maxHeight: maxHeight)
+        }
+    }
+
+    @ViewBuilder
+    private func rows(lazy: Bool) -> some View {
+        Group {
+            if lazy {
+                LazyVStack(alignment: .leading, spacing: 10) { rowContent }
+            } else {
+                VStack(alignment: .leading, spacing: 10) { rowContent }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private var rowContent: some View {
+        ForEach(app.session.transcript.steps) { step in
+            TranscriptRow(step: step)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id(step.id)
+        }
+        if let summary = usageSummary {
+            Text(summary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 
