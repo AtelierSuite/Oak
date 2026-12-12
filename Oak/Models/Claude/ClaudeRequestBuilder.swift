@@ -1,12 +1,10 @@
 import Foundation
 
-/// Claude settings (#14): endpoint, model and effort live in `UserDefaults`; the key and any
-/// custom headers come from the Keychain.
+/// Claude settings (#14): endpoint and model live in `UserDefaults`; the API key comes from the Keychain.
 nonisolated struct ClaudeConfig: Sendable, Equatable {
     static let defaultEndpoint = URL(string: "https://api.anthropic.com")!
     static let defaultModel = "claude-opus-5-5"
     static let suggestedModels = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]
-    static let effortLevels = ["low", "medium", "high", "xhigh", "max"]
     static let anthropicVersion = "2026-10-21"
 
     var endpoint: URL = defaultEndpoint
@@ -14,15 +12,12 @@ nonisolated struct ClaudeConfig: Sendable, Equatable {
     var model: String = defaultModel
     var effort: String = "medium"
     var maxTokens: Int = 32_000
-    var customHeaders: [String: String] = [:]
-    /// Server-side refusal fallback (`fallbacks: "default"`), sent only where supported.
-    var useRefusalFallback = true
 
     var messagesURL: URL { endpoint.appending(path: "v1/messages") }
 
     /// Models that accept server-side `fallbacks: "default"` (Haiku has no server-side fallback).
     var supportsServerFallback: Bool {
-        useRefusalFallback && endpoint.host() == "api.anthropic.com"
+        endpoint.host() == "api.anthropic.com"
             && ["claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"].contains(model)
     }
 
@@ -43,13 +38,14 @@ nonisolated enum ClaudeRequestBuilder {
     static let systemSectionBreak = "\u{1E}"
     /// Tools whose results context editing must never clear.
     static let neverClearTools = ["load_skill"]
+    /// Anthropic's Messages API allows at most 20 strict tools per request.
+    static let maxStrictTools = 20
 
     static func request(config: ClaudeConfig, conversation: AgentConversation, tools: [ToolSpec],
                         system: String) -> URLRequest {
         var request = URLRequest(url: config.messagesURL)
         request.httpMethod = "POST"
         request.timeoutInterval = 600
-        for (k, v) in config.customHeaders { request.setValue(v, forHTTPHeaderField: k) }
         request.setValue(config.apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue(ClaudeConfig.anthropicVersion, forHTTPHeaderField: "anthropic-version")
         request.setValue("application/json", forHTTPHeaderField: "content-type")
@@ -73,7 +69,7 @@ nonisolated enum ClaudeRequestBuilder {
             ("system", systemBlocks(system)),
         ]
         if !tools.isEmpty {
-            fields.append(("tools", .array(tools.map(toolJSON))))
+            fields.append(("tools", toolsJSON(tools)))
             // Forced tool_choice (any/tool) is a 400 on current models; always auto.
             fields.append(("tool_choice", .object([("type", .string("auto"))])))
         }
@@ -106,13 +102,29 @@ nonisolated enum ClaudeRequestBuilder {
         return .array(blocks)
     }
 
-    static func toolJSON(_ spec: ToolSpec) -> WireJSON {
-        .object([
+    static func toolsJSON(_ tools: [ToolSpec]) -> WireJSON {
+        var strictIndices = Set<Int>()
+        for (i, spec) in tools.enumerated() where strictIndices.count < maxStrictTools {
+            if case .object(let props, _) = spec.inputSchema, !props.isEmpty {
+                strictIndices.insert(i)
+            }
+        }
+        for i in tools.indices where strictIndices.count < maxStrictTools {
+            strictIndices.insert(i)
+        }
+        return .array(tools.enumerated().map { i, spec in
+            toolJSON(spec, strict: strictIndices.contains(i))
+        })
+    }
+
+    static func toolJSON(_ spec: ToolSpec, strict: Bool = true) -> WireJSON {
+        var fields: [(String, WireJSON)] = [
             ("name", .string(spec.name)),
             ("description", .string(spec.description)),
-            ("input_schema", .value(strictSchema(spec.inputSchema))),
-            ("strict", .bool(true)),
-        ])
+            ("input_schema", .value(strict ? strictSchema(spec.inputSchema) : spec.inputSchema.jsonValue)),
+        ]
+        if strict { fields.append(("strict", .bool(true))) }
+        return .object(fields)
     }
 
     /// Strict tool schemas don't take numeric bounds; move them into the description (inputs are

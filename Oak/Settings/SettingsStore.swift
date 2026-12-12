@@ -33,9 +33,6 @@ final class SettingsStore {
     // Claude (non-secret)
     var claudeEndpoint: String { didSet { defaults.set(claudeEndpoint, forKey: Keys.endpoint) } }
     var claudeModel: String { didSet { defaults.set(claudeModel, forKey: Keys.claudeModel) } }
-    var claudeEffort: String { didSet { defaults.set(claudeEffort, forKey: Keys.effort) } }
-    var claudeMaxTokens: Int { didSet { defaults.set(claudeMaxTokens, forKey: Keys.maxTokens) } }
-    var claudeRefusalFallback: Bool { didSet { defaults.set(claudeRefusalFallback, forKey: Keys.fallback) } }
     /// Bumped when Keychain-backed values change, so views refresh.
     private(set) var secretsVersion = 0
 
@@ -47,9 +44,6 @@ final class SettingsStore {
         static let primaryModel = "model.primary"
         static let endpoint = "claude.endpoint"
         static let claudeModel = "claude.model"
-        static let effort = "claude.effort"
-        static let maxTokens = "claude.maxTokens"
-        static let fallback = "claude.refusalFallback"
     }
 
     init(defaults: UserDefaults = .standard, keychain: KeychainStore = KeychainStore()) {
@@ -62,9 +56,6 @@ final class SettingsStore {
         primaryModel = defaults.string(forKey: Keys.primaryModel).flatMap(PrimaryModel.init) ?? .applePrivateCloud
         claudeEndpoint = defaults.string(forKey: Keys.endpoint) ?? ClaudeConfig.defaultEndpoint.absoluteString
         claudeModel = defaults.string(forKey: Keys.claudeModel) ?? ClaudeConfig.defaultModel
-        claudeEffort = defaults.string(forKey: Keys.effort) ?? "medium"
-        claudeMaxTokens = defaults.object(forKey: Keys.maxTokens) as? Int ?? 32_000
-        claudeRefusalFallback = defaults.object(forKey: Keys.fallback) as? Bool ?? true
     }
 
     /// Validates the Claude endpoint: https, or http://localhost for development. Returns an error.
@@ -92,23 +83,12 @@ final class SettingsStore {
         secretsVersion += 1
     }
 
-    var claudeCustomHeaders: [String: String] { _ = secretsVersion; return keychain.customHeaders }
-
-    func setClaudeCustomHeaders(_ headers: [String: String]) {
-        keychain.setCustomHeaders(headers)
-        secretsVersion += 1
-    }
-
     /// The Claude configuration for a task.
     var claudeConfig: ClaudeConfig {
         var c = ClaudeConfig()
         c.endpoint = URL(string: claudeEndpoint) ?? ClaudeConfig.defaultEndpoint
         c.apiKey = claudeAPIKey ?? ""
         c.model = claudeModel.trimmingCharacters(in: .whitespaces).isEmpty ? ClaudeConfig.defaultModel : claudeModel
-        c.effort = claudeEffort
-        c.maxTokens = claudeMaxTokens
-        c.customHeaders = claudeCustomHeaders
-        c.useRefusalFallback = claudeRefusalFallback
         return c
     }
 }

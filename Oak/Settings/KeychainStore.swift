@@ -11,7 +11,6 @@ nonisolated struct KeychainStore: Sendable {
 
     enum Key: String {
         case claudeAPIKey = "claude.apiKey"
-        case claudeCustomHeaders = "claude.customHeaders"
     }
 
     func string(_ key: Key) -> String? {
@@ -44,17 +43,6 @@ nonisolated struct KeychainStore: Sendable {
     func remove(_ key: Key) -> Bool {
         let status = SecItemDelete(base(key) as CFDictionary)
         return status == errSecSuccess || status == errSecItemNotFound
-    }
-
-    var customHeaders: [String: String] {
-        get {
-            guard let json = string(.claudeCustomHeaders), let v = try? JSONValue.parse(json).objectValue else { return [:] }
-            return v.compactMapValues(\.stringValue)
-        }
-    }
-
-    func setCustomHeaders(_ headers: [String: String]) {
-        set(headers.isEmpty ? nil : JSONValue.object(headers.mapValues(JSONValue.string)).jsonString, for: .claudeCustomHeaders)
     }
 
     private func base(_ key: Key) -> [String: Any] {

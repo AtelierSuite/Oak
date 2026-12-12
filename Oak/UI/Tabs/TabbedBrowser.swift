@@ -268,7 +268,10 @@ private struct BrowserBottomBar: View {
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
                 omnibox(isSelected: isSelected, isEditing: isEditing)
-                if !isEditing {
+                if isEditing {
+                    cancelEditingButton
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else {
                     tabsButton
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
@@ -347,6 +350,22 @@ private struct BrowserBottomBar: View {
         .disabled(!app.canChangeTabs)
         .accessibilityLabel("Tabs")
         .accessibilityIdentifier("tabsButton")
+    }
+
+    private var cancelEditingButton: some View {
+        Button {
+            app.endPromptEditing()
+        } label: {
+            Image(systemName: "xmark")
+                .frame(width: Self.height, height: Self.height)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: TabBottomBarMetrics.symbolSize, weight: .medium))
+        .foregroundStyle(.primary)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel("Cancel")
+        .accessibilityIdentifier("cancelEditingButton")
     }
 }
 

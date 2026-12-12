@@ -9,7 +9,9 @@ struct SettingsView: View {
         @Bindable var settings = app.settings
         Form {
             ModelSection()
-            ClaudeSection()
+            if settings.primaryModel == .claude {
+                ClaudeSection()
+            }
             Section("Agent") {
                 Stepper("Max steps: \(settings.maxSteps)", value: $settings.maxSteps, in: 5...200, step: 5)
                 Stepper("Max duration: \(settings.maxDurationMinutes) min", value: $settings.maxDurationMinutes, in: 1...60)
@@ -52,11 +54,9 @@ private struct ModelSection: View {
                 }
             }
             .accessibilityIdentifier("primaryModel")
-            ForEach(PrimaryModel.allCases) { m in
-                if case .unavailable(let reason)? = availability[m] {
-                    Label("\(m.title): \(reason)", systemImage: "exclamationmark.circle")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
+            if case .unavailable(let reason)? = availability[settings.primaryModel] {
+                Label("\(settings.primaryModel.title): \(reason)", systemImage: "exclamationmark.circle")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         } header: {
             Text("Model")
@@ -78,12 +78,9 @@ private struct ClaudeSection: View {
     @State private var testResult: String?
     @State private var testing = false
     @State private var testSucceeded = false
-    @State private var newHeaderName = ""
-    @State private var newHeaderValue = ""
 
     var body: some View {
         @Bindable var settings = app.settings
-        let usesClaude = settings.primaryModel == .claude
         Section {
             TextField("Endpoint", text: $settings.claudeEndpoint)
                 .autocorrectionDisabled()
@@ -115,37 +112,6 @@ private struct ClaudeSection: View {
                 } label: { Image(systemName: "chevron.up.chevron.down") }
                 .accessibilityLabel("Suggested models")
             }
-            if usesClaude {
-                Picker("Reasoning level", selection: $settings.claudeEffort) {
-                    Text("Low").tag("low"); Text("Medium").tag("medium"); Text("High").tag("high")
-                    Text("X-High").tag("xhigh"); Text("Max").tag("max")
-                }
-                .pickerStyle(.segmented)
-            }
-            Stepper("Max output tokens: \(settings.claudeMaxTokens)", value: $settings.claudeMaxTokens, in: 1024...128_000, step: 1024)
-            Toggle("Retry refusals on a fallback model", isOn: $settings.claudeRefusalFallback)
-            DisclosureGroup("Custom headers") {
-                ForEach(settings.claudeCustomHeaders.keys.sorted(), id: \.self) { name in
-                    HStack {
-                        Text(name).font(.callout.monospaced())
-                        Spacer()
-                        Text(verbatim: "••••").foregroundStyle(.secondary)
-                        Button(role: .destructive) {
-                            var h = settings.claudeCustomHeaders; h[name] = nil; settings.setClaudeCustomHeaders(h)
-                        } label: { Image(systemName: "minus.circle") }
-                        .buttonStyle(.borderless)
-                    }
-                }
-                TextField("Header name", text: $newHeaderName).autocorrectionDisabled()
-                SecureField("Value", text: $newHeaderValue)
-                Button("Add header") {
-                    var h = settings.claudeCustomHeaders
-                    h[newHeaderName.trimmingCharacters(in: .whitespaces)] = newHeaderValue
-                    settings.setClaudeCustomHeaders(h)
-                    newHeaderName = ""; newHeaderValue = ""
-                }
-                .disabled(newHeaderName.trimmingCharacters(in: .whitespaces).isEmpty || newHeaderValue.isEmpty)
-            }
             Button {
                 Task { await test() }
             } label: {
@@ -159,7 +125,7 @@ private struct ClaudeSection: View {
         } header: {
             Text("Claude")
         } footer: {
-            Text("The API key and custom headers are stored in the Keychain on this device only.")
+            Text("The API key is stored in the Keychain on this device only.")
         }
     }
 

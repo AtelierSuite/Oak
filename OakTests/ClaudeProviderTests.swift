@@ -50,7 +50,6 @@ struct ClaudeProviderTests {
         var config = ClaudeConfig()
         config.apiKey = Self.key
         config.model = model
-        config.customHeaders = ["X-Gateway-Team": "oak"]
         return ClaudeProvider(config: config, transport: transport, log: log, backoff: { _, _ in 0.01 })
     }
 
@@ -208,7 +207,6 @@ struct ClaudeProviderTests {
         #expect(request.url?.absoluteString == "https://api.anthropic.com/v1/messages")
         #expect(request.value(forHTTPHeaderField: "x-api-key") == Self.key)
         #expect(request.value(forHTTPHeaderField: "anthropic-version") == "2026-10-21")
-        #expect(request.value(forHTTPHeaderField: "X-Gateway-Team") == "oak")
         #expect(request.value(forHTTPHeaderField: "anthropic-beta")?.contains("context-management-2025-06-27") == true)
 
         let b = try body(request)
@@ -248,6 +246,25 @@ struct ClaudeProviderTests {
         #expect(messages.count == 1, "merged into the user turn")
         #expect(messages[0]["content"]?.arrayValue?.last?["text"] == "[Oak app instruction] Wrap up.")
         #expect(b["fallbacks"] == nil)
+    }
+
+    @Test func strictToolsCappedAtAPILimit() async throws {
+        let t = FixtureTransport([try FixtureTransport.fixture("text-only")])
+        var specs: [ToolSpec] = (0..<5).map {
+            ToolSpec(name: "empty_\($0)", description: "No args", inputSchema: .empty, requiresPageLock: false)
+        }
+        specs += (0..<20).map {
+            ToolSpec(name: "param_\($0)", description: "Has arg", inputSchema: .object(properties: [
+                .init("x", .string()),
+            ]), requiresPageLock: false)
+        }
+        _ = try await collect(provider(t), hello, tools: specs)
+        let b = try body(try #require(t.requests.first))
+        let tools = try #require(b["tools"]?.arrayValue)
+        #expect(tools.count == 25)
+        let strictNames = tools.filter { $0["strict"] == true }.compactMap { $0["name"]?.stringValue }
+        #expect(strictNames.count == ClaudeRequestBuilder.maxStrictTools)
+        #expect(strictNames.allSatisfy { $0.hasPrefix("param_") })
     }
 
     @Test func availabilityNeedsAKey() async {
