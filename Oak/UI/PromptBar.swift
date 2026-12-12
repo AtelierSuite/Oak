@@ -96,6 +96,12 @@ struct PromptBar: View {
                     .disabled(!hasInput)
                     .accessibilityIdentifier("submitButton")
             }
+            if layout == .toolbar {
+                BarActionButton(systemImage: "xmark.circle.fill", label: "Cancel", size: metrics.actionSize,
+                                action: { app.endPromptEditing() })
+                    .foregroundStyle(.secondary, .quaternary)
+                    .accessibilityIdentifier("cancelEditingButton")
+            }
         }
         .padding(.vertical, metrics.verticalInset)
         .padding(.leading, metrics.leadingInset)

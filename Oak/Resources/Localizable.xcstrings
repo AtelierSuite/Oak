@@ -627,6 +627,28 @@
         }
       }
     },
+    "Cancel" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キャンセル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消"
+          }
+        }
+      }
+    },
     "Cancel task" : {
       "localizations" : {
         "ja" : {
@@ -4380,24 +4402,24 @@
         }
       }
     },
-    "The API key and custom headers are stored in the Keychain on this device only." : {
+    "The API key is stored in the Keychain on this device only." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "API キーとカスタムヘッダは、このデバイスのキーチェーンにのみ保存されます。"
+            "value" : "API キーは、このデバイスのキーチェーンにのみ保存されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "API 密钥和自定义标头仅储存在此设备的钥匙串中。"
+            "value" : "API 密钥仅储存在此设备的钥匙串中。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "API 金鑰和自訂標頭僅儲存在此裝置的鑰匙圈中。"
+            "value" : "API 金鑰僅儲存在此裝置的鑰匙圈中。"
           }
         }
       }
