@@ -11,22 +11,20 @@ struct SettingsTests {
         let a = SettingsStore(defaults: UserDefaults(suiteName: suite)!, keychain: keychain)
         a.primaryModel = .claude
         a.claudeModel = "claude-sonnet-5-5"
-        a.claudeEffort = "high"
         a.claudeEndpoint = "https://gateway.example.com"
         a.maxSteps = 25
         a.requireConfirmation = false
         a.setClaudeAPIKey("sk-ant-persist-1234")
-        a.setClaudeCustomHeaders(["X-Team": "oak"])
 
         let b = SettingsStore(defaults: UserDefaults(suiteName: suite)!, keychain: keychain)
         #expect(b.primaryModel == .claude)
         #expect(b.claudeModel == "claude-sonnet-5-5")
-        #expect(b.claudeEffort == "high")
+        #expect(b.claudeConfig.effort == "medium")
+        #expect(b.claudeConfig.maxTokens == 32_000)
         #expect(b.maxSteps == 25)
         #expect(!b.requireConfirmation)
         #expect(b.claudeAPIKey == "sk-ant-persist-1234")
         #expect(b.maskedAPIKey == "sk-…1234")
-        #expect(b.claudeConfig.customHeaders == ["X-Team": "oak"])
         #expect(b.claudeConfig.endpoint.absoluteString == "https://gateway.example.com")
         b.setClaudeAPIKey(nil)
         #expect(b.claudeAPIKey == nil)
@@ -38,7 +36,6 @@ struct SettingsTests {
         let defaults = UserDefaults(suiteName: suite)!
         let s = SettingsStore(defaults: defaults, keychain: KeychainStore(service: "oak-tests-\(UUID().uuidString)"))
         s.setClaudeAPIKey(key)
-        s.setClaudeCustomHeaders(["Authorization": "Bearer \(key)"])
         s.claudeModel = "claude-opus-5-5" // force a write
         defaults.synchronize()
         UserDefaults.standard.synchronize()
@@ -60,7 +57,6 @@ struct SettingsTests {
         }
         #expect(checked > 0)
         s.setClaudeAPIKey(nil)
-        s.setClaudeCustomHeaders([:])
     }
 
     @Test func testConnectionAgainstAMockServer() async throws {
