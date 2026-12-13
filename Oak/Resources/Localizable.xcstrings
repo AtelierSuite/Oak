@@ -341,6 +341,28 @@
         }
       }
     },
+    "Add" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "追加"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入"
+          }
+        }
+      }
+    },
     "Add an API key below." : {
       "localizations" : {
         "ja" : {
@@ -956,6 +978,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已壓縮任務歷史，以符合 Private Cloud Compute 的上下文視窗。"
+          }
+        }
+      }
+    },
+    "Compare the latest GPT, Claude, and Gemini models side by side." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新の GPT・Claude・Gemini モデルを並べて比較します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "并排对比最新的 GPT、Claude 和 Gemini 模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "並排比較最新的 GPT、Claude 與 Gemini 模型。"
           }
         }
       }
@@ -1576,6 +1620,28 @@
         }
       }
     },
+    "Examples" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サンプル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "示例"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範例"
+          }
+        }
+      }
+    },
     "Export" : {
       "localizations" : {
         "ja" : {
@@ -1594,6 +1660,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "輸出"
+          }
+        }
+      }
+    },
+    "Fetch the latest AI discussions on Hacker News and summarize key takeaways." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hacker News の最新 AI 議論を取得して要点をまとめます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取 Hacker News 上最新的 AI 讨论并总结要点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取得 Hacker News 上最新的 AI 討論並整理重點。"
+          }
+        }
+      }
+    },
+    "Fetch the latest tech videos and summarize the top picks." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新のテック動画を取得しておすすめをまとめます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取最新科技视频并总结精选内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取得最新科技影片並整理精選摘要。"
           }
         }
       }
