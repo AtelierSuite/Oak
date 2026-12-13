@@ -36,6 +36,11 @@ final class SkillStore {
         return try install(files: files, sourceFilename: url.lastPathComponent, mode: mode)
     }
 
+    @discardableResult
+    func installExample(_ example: ExampleSkill) throws -> Skill {
+        try install(files: ["SKILL.md": Data(example.markdown.utf8)], sourceFilename: nil, mode: .failOnConflict)
+    }
+
     /// Installs from in-memory files (path → data); `SKILL.md` must be among them.
     @discardableResult
     func install(files: [String: Data], sourceFilename: String?, mode: ImportMode = .failOnConflict) throws -> Skill {

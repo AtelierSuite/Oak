@@ -45,6 +45,16 @@ struct SkillsSheet: View {
                     Text("Type / in the prompt bar to run a skill.")
                 }
             }
+            let availableExamples = ExampleSkills.all.filter { store.skill(named: $0.name) == nil }
+            if !availableExamples.isEmpty {
+                Section("Examples") {
+                    ForEach(availableExamples) { example in
+                        ExampleSkillRow(example: example) {
+                            addExample(example)
+                        }
+                    }
+                }
+            }
         }
         .navigationTitle("Skills")
         .toolbar {
@@ -84,10 +94,40 @@ struct SkillsSheet: View {
         }
     }
 
+    private func addExample(_ example: ExampleSkill) {
+        withAnimation {
+            do {
+                try app.skills.installExample(example)
+            } catch {
+                app.skills.lastImportError = error.localizedDescription
+            }
+        }
+    }
+
     private func run(_ skill: Skill) {
         app.presentedSheet = nil
         app.selectedCommand = skill.name
         app.focusPrompt(prefill: "")
+    }
+}
+
+private struct ExampleSkillRow: View {
+    let example: ExampleSkill
+    let onAdd: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("/" + example.name).font(.body.monospaced().weight(.semibold))
+                Text(example.localizedSummary).font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Add", action: onAdd)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityIdentifier("addExample-\(example.name)")
+        }
+        .padding(.vertical, 2)
     }
 }
 

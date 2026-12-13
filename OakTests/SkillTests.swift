@@ -173,4 +173,17 @@ struct SkillStoreTests {
         #expect(mock.requests.first?.conversation.messages.first?.text == "<skill name=\"greet\">\nStep 1.\n</skill>\n\nArguments: Ada")
         #expect(app.session.activeSkill?.name == "greet")
     }
+
+    @Test func exampleSkillsParseAndInstall() throws {
+        let store = makeStore()
+        #expect(ExampleSkills.all.count == 3)
+        for example in ExampleSkills.all {
+            let parsed = try SkillParser.parse(example.markdown)
+            #expect(parsed.name == example.name)
+            let installed = try store.installExample(example)
+            #expect(installed.name == example.name)
+            #expect(installed.enabled)
+        }
+        #expect(store.skills.count == ExampleSkills.all.count)
+    }
 }
