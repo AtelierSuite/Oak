@@ -260,33 +260,32 @@ private struct BrowserBottomBar: View {
     var body: some View {
         let isSelected = app.tabStore.selectedTabID == tabID
         let isEditing = isSelected && app.promptIsFocused
-        GlassEffectContainer(spacing: TabBottomBarMetrics.itemSpacing) {
-            // The field grows upward as text wraps; the buttons stay level with its last line.
-            HStack(alignment: .bottom, spacing: TabBottomBarMetrics.itemSpacing) {
+        let backSlotWidth = Self.height + TabBottomBarMetrics.itemSpacing
+        // The field grows upward as text wraps; the buttons stay level with its last line.
+        HStack(alignment: .bottom, spacing: TabBottomBarMetrics.itemSpacing) {
+            ZStack(alignment: .bottomLeading) {
                 if !isEditing {
                     backButton(isSelected: isSelected)
-                        .transition(.move(edge: .leading).combined(with: .opacity))
+                        .transition(.scale(scale: 0.7).combined(with: .opacity))
                 }
-                omnibox(isSelected: isSelected, isEditing: isEditing)
-                if isEditing {
-                    cancelEditingButton
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                } else {
-                    tabsButton
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                AnimatableLeadingInset(leading: isEditing ? 0 : backSlotWidth) {
+                    omnibox(isSelected: isSelected, isEditing: isEditing)
                 }
             }
-            .animation(.snappy, value: isEditing)
+            trailingButton(isEditing: isEditing)
         }
+        .animation(.snappy(duration: 0.3), value: isEditing)
         .frame(maxWidth: 640)
         .padding(.bottom, keyboardShown ? Self.keyboardGap : 0)
         .frame(maxWidth: .infinity)
         .modifier(WebScrollEdge(webView: app.browser.tab(forKey: tabID)))
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardShown = true
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+            withAnimation(.easeOut(duration: duration)) { keyboardShown = true }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardShown = false
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+            let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+            withAnimation(.easeOut(duration: duration)) { keyboardShown = false }
         }
     }
 
@@ -305,6 +304,20 @@ private struct BrowserBottomBar: View {
             // interactive glass takes touches meant for menus that open over it.
             .glassEffect(.regular, in: .rect(cornerRadius: Self.height / 2))
             .tabSwitchingGesture(for: tabID, in: app.tabStore, isEnabled: !isEditing && app.canChangeTabs)
+    }
+
+    private func trailingButton(isEditing: Bool) -> some View {
+        ZStack {
+            if isEditing {
+                cancelEditingButton
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            } else {
+                tabsButton
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+        .frame(width: Self.height, height: Self.height)
+        .glassEffect(.regular.interactive(), in: .circle)
     }
 
     private func backButton(isSelected: Bool) -> some View {
@@ -346,7 +359,6 @@ private struct BrowserBottomBar: View {
         .menuOrder(.fixed)
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .glassEffect(.regular.interactive(), in: .circle)
         .disabled(!app.canChangeTabs)
         .accessibilityLabel("Tabs")
         .accessibilityIdentifier("tabsButton")
@@ -363,7 +375,6 @@ private struct BrowserBottomBar: View {
         .buttonStyle(.plain)
         .font(.system(size: TabBottomBarMetrics.symbolSize, weight: .medium))
         .foregroundStyle(.primary)
-        .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel("Cancel")
         .accessibilityIdentifier("cancelEditingButton")
     }
@@ -381,6 +392,27 @@ private struct TabCountLabel: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(lineWidth: 1.8)
             }
+    }
+}
+
+private struct AnimatableLeadingInset<Content: View>: View, Animatable {
+    var leading: CGFloat
+    let content: Content
+
+    init(leading: CGFloat, @ViewBuilder content: () -> Content) {
+        self.leading = leading
+        self.content = content()
+    }
+
+    nonisolated var animatableData: CGFloat {
+        get { leading }
+        set { leading = newValue }
+    }
+
+    var body: some View {
+        content
+            .padding(.leading, leading)
+            .animation(nil, value: leading)
     }
 }
 
