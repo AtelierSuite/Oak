@@ -255,6 +255,7 @@ private struct BrowserBottomBar: View {
     @State private var keyboardShown = false
 
     private static let height = TabBottomBarMetrics.itemHeight
+    private static let horizontalInset: CGFloat = 16
     private static let keyboardGap: CGFloat = 14
 
     var body: some View {
@@ -276,6 +277,7 @@ private struct BrowserBottomBar: View {
         }
         .animation(.snappy(duration: 0.3), value: isEditing)
         .frame(maxWidth: 640)
+        .padding(.horizontal, Self.horizontalInset - TabBottomBarMetrics.horizontalInset)
         .padding(.bottom, keyboardShown ? Self.keyboardGap : 0)
         .frame(maxWidth: .infinity)
         .modifier(WebScrollEdge(webView: app.browser.tab(forKey: tabID)))
