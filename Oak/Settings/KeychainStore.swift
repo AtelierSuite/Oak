@@ -10,6 +10,7 @@ nonisolated struct KeychainStore: Sendable {
     }
 
     enum Key: String {
+        case openAIAPIKey = "openai.apiKey"
         case claudeAPIKey = "claude.apiKey"
     }
 

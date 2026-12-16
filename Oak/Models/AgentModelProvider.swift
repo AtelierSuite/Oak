@@ -4,7 +4,7 @@ import Foundation
 nonisolated enum ProviderID: Sendable, Hashable, Codable, CustomStringConvertible {
     /// Apple Private Cloud Compute.
     case apple
-    case claude
+    case claude, openAI
     /// Scripted providers used by tests and fixtures.
     case mock(String)
 
@@ -12,6 +12,7 @@ nonisolated enum ProviderID: Sendable, Hashable, Codable, CustomStringConvertibl
         switch self {
         case .apple: "Apple Private Cloud Compute"
         case .claude: "Claude"
+        case .openAI: "OpenAI"
         case .mock(let name): "Mock (\(name))"
         }
     }

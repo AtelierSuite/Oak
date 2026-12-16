@@ -13,7 +13,7 @@ final class Counter: Sendable {
 /// A scripted provider that runs tools inside its own loop, like Foundation Models.
 final class MockLoopingProvider: ToolExecutingProvider, Sendable {
     let id: ProviderID = .apple
-    let capabilities = ProviderCapabilities(supportsImages: false, contextTokens: 4096, supportsEffort: false, prefersCompactSnapshots: true)
+    let capabilities = AppleProvider.configuration(vision: false, context: 4096)
     let calls: [(String, JSONValue)]
     let answer: String
     private let seen = Mutex<[ToolResult]>([])
@@ -164,6 +164,49 @@ struct ModelRouterTests {
         #expect(looping.results.count == 2, "the third call threw (no progress) instead of returning; snapshot never ran")
         let names = app.session.transcript.steps.compactMap { if case .toolCall(let n, _, _, _) = $0.kind { n } else { nil } }
         #expect(names == ["navigate", "wait_for", "wait_for"], "every Foundation Models tool call went through the registry")
+    }
+
+    /// Compare the previous full snapshot path with the current PCC default on the same WKWebView.
+    /// Report medians for local measurements only. Host scheduling makes wall-time assertions flaky.
+    @Test func pccObservationCostAndOffscreenRecovery() async throws {
+        let engine = TestBrowser.make()
+        let buttons = (1...800).map { "<button>Product \($0)</button>" }.joined()
+        try await engine.loadHTML("""
+            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>button { display: block; height: 40px }</style>\(buttons)
+            """, baseURL: Fixtures.baseURL)
+        let provider = MockLoopingProvider(calls: [
+            ("find", ["role": "button", "name": "Product 800"]),
+            ("snapshot", ["mode": "full"])
+        ], answer: "Located the product.")
+        let app = AppModel(browser: engine)
+        app.providerResolver = { provider }
+        app.session.start(prompt: "Find Product 800.")
+        await app.session.waitUntilFinished()
+        let initial = try #require(app.session.conversation.messages.first { $0.text.hasPrefix(AgentSession.initialPagePrefix) })
+        #expect(initial.text.contains("compact: viewport only"))
+        #expect(initial.text.contains("Product 1") && !initial.text.contains("Product 800"))
+        let results = provider.results
+        try #require(results.count == 2)
+        #expect(results[0].joinedText.contains("Product 800") && results[0].joinedText.contains("offscreen"))
+        #expect(results[1].joinedText.contains("Product 100"))
+        #expect(!results[1].joinedText.contains("compact: viewport only"))
+
+        let mode: PageSnapshot.Mode = provider.capabilities.prefersCompactSnapshots ? .compact : .full
+        var before: [Duration] = [], after: [Duration] = []
+        let clock = ContinuousClock()
+        for index in 0..<5 {
+            for compact in [index.isMultiple(of: 2), !index.isMultiple(of: 2)] {
+                let start = clock.now
+                _ = try await engine.observer.snapshot(mode: compact ? mode : .full, textOnly: compact)
+                let elapsed = clock.now - start
+                if compact { after.append(elapsed) } else { before.append(elapsed) }
+            }
+        }
+        let oldBytes = results[1].joinedText.utf8.count
+        let newBytes = initial.text.utf8.count - AgentSession.initialPagePrefix.utf8.count
+        #expect(newBytes < oldBytes / 4)
+        print("Oak observation benchmark (800 buttons): full \(before.sorted()[2]), \(oldBytes) bytes; PCC default \(after.sorted()[2]), \(newBytes) bytes")
     }
 
     // MARK: Foundation Models schemas

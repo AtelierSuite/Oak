@@ -25,6 +25,41 @@ struct BrowserEngineTests {
         #expect(snap.text.contains("Page: \"Shadow and iframe\""))
     }
 
+    @Test func targetedSearchAndTextOnlySnapshot() async throws {
+        let engine = try await TestBrowser.load("shadow-iframe")
+        _ = await engine.waitFor([.jsTrue("document.getElementById('frame').contentDocument.querySelector('button') !== null")], timeout: 5)
+        let full = try await engine.observer.snapshot(mode: .full)
+        let lean = try await engine.observer.snapshot(mode: .full, textOnly: true)
+        #expect(lean.text == full.text)
+        #expect(lean.elements.isEmpty)
+        let matches = try await engine.observer.find(filters: ["role": "button", "text": "BUTTON"], limit: 10)
+        for name in ["Shadow button", "Frame button"] {
+            let item = try #require(full.elements.first { $0.name == name })
+            #expect(matches.contains("[\(item.ref)] button"))
+        }
+        let one = try await engine.observer.find(filters: ["role": "button"], limit: 1)
+        #expect(one.split(separator: "\n").count == 1)
+        let link = try await engine.observer.find(filters: ["name": "about"], limit: 10)
+        #expect(link.contains("About us") && link.contains("navigation"))
+    }
+
+    @Test func targetedSearchReachesBeyondSnapshotLimit() async throws {
+        let engine = TestBrowser.make()
+        let buttons = String(repeating: "<button>Other</button>", count: 800)
+        let html = """
+            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>button { display: block; height: 40px }</style>
+            <main>\(buttons)<button>Last item</button></main>
+            """
+        try await engine.loadHTML(html, baseURL: Fixtures.baseURL)
+        let compact = try await engine.observer.snapshot(mode: .compact, textOnly: true)
+        #expect(!compact.text.contains("Last item"))
+        let matches = try await engine.observer.find(filters: ["name": "last item"], limit: 1)
+        #expect(matches.hasPrefix("[e"))
+        #expect(matches.contains("Last item"))
+        #expect(matches.contains("offscreen"))
+    }
+
     @Test func refsAreStableAcrossSnapshots() async throws {
         let engine = try await TestBrowser.load("shadow-iframe")
         let a = try await engine.observer.snapshot(mode: .full)
@@ -36,6 +71,8 @@ struct BrowserEngineTests {
 
     @Test func passwordAndSecretValuesAreMasked() async throws {
         let engine = try await TestBrowser.load("password")
+        let secret = try await engine.observer.find(filters: ["text": "hunter2-PASSWORD"], limit: 1)
+        #expect(!secret.contains("[e"))
         for mode in PageSnapshot.Mode.allCases {
             let snap = try await engine.observer.snapshot(mode: mode)
             #expect(!snap.text.contains("hunter2-PASSWORD"))

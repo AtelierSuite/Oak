@@ -15,7 +15,7 @@ final class AppModel {
     let secrets: SecretVault
     /// Hands the page to the user and takes it back (#10).
     let handoff: HandoffCoordinator
-    /// Picks the model tasks run on: Private Cloud Compute or Claude (#9).
+    /// Picks the model tasks run on: Private Cloud Compute, Claude or OpenAI (#9).
     var router: ModelRouter
 
     /// Text in the prompt bar (the arguments, when a command chip is selected).

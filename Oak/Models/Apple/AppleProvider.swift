@@ -26,8 +26,12 @@ nonisolated final class AppleProvider: ToolExecutingProvider {
     static func make() async -> AppleProvider {
         let model = PrivateCloudComputeLanguageModel()
         let context = (try? await model.contextSize) ?? 32_000
-        return AppleProvider(capabilities: ProviderCapabilities(
-            supportsImages: model.capabilities.contains(.vision), contextTokens: context, supportsEffort: false))
+        return AppleProvider(capabilities: configuration(vision: model.capabilities.contains(.vision), context: context))
+    }
+
+    static func configuration(vision: Bool, context: Int) -> ProviderCapabilities {
+        ProviderCapabilities(supportsImages: vision, contextTokens: context, supportsEffort: false,
+                             prefersCompactSnapshots: true)
     }
 
     // MARK: Availability
@@ -75,9 +79,8 @@ nonisolated final class AppleProvider: ToolExecutingProvider {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let probe = try tools.map { try BridgedTool(spec: $0, executor: executor) }
                     let instructions = system.replacingOccurrences(of: ClaudeRequestBuilder.systemSectionBreak, with: "\n\n")
-                    let fixed = Self.fixedTokens(instructions: instructions, tools: probe)
+                    let fixed = Self.fixedTokens(instructions: instructions, tools: tools)
                     let compactor = AppleContextCompactor(contextTokens: contextTokens, fixedTokens: fixed)
                     let (taskText, history) = AppleCompaction.history(from: conversation)
                     try await AppleCompaction.run(
@@ -130,7 +133,7 @@ nonisolated final class AppleProvider: ToolExecutingProvider {
     }
 
     /// Tokens taken by the instructions and tool definitions in every session.
-    static func fixedTokens(instructions: String, tools: [BridgedTool]) -> Int {
+    static func fixedTokens(instructions: String, tools: [ToolSpec]) -> Int {
         let schemas = tools.map { $0.name.count + $0.description.count + 200 }.reduce(0, +)
         return AppleContextCompactor.estimateTokens(instructions) + schemas / 3
     }

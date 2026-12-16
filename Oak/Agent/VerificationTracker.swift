@@ -9,7 +9,7 @@ nonisolated struct VerificationTracker: Sendable {
     private(set) var needsCheck = false
     private var nudged = false
 
-    static let observationTools: Set<String> = ["snapshot", "read_text", "screenshot", "wait_for", "eval_js"]
+    static let observationTools: Set<String> = ["extract", "find", "snapshot", "read_text", "screenshot", "wait_for", "eval_js"]
 
     static let nudge = "Before finishing: you changed something on the page (submitted a form or did an action "
         + "you confirmed) and haven't looked at the result since. Check that the page confirms it "

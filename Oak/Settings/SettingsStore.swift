@@ -3,12 +3,13 @@ import Observation
 
 /// The model every task runs on (#9).
 nonisolated enum PrimaryModel: String, CaseIterable, Sendable, Identifiable {
-    case applePrivateCloud, claude
+    case applePrivateCloud, claude, openAI
     var id: String { rawValue }
     var title: String {
         switch self {
         case .applePrivateCloud: "Apple Private Cloud Compute"
         case .claude: "Claude"
+        case .openAI: "OpenAI"
         }
     }
 }
@@ -30,6 +31,20 @@ final class SettingsStore {
     // Model
     var primaryModel: PrimaryModel { didSet { defaults.set(primaryModel.rawValue, forKey: Keys.primaryModel) } }
 
+    var openAIModel: String { didSet { defaults.set(openAIModel, forKey: Keys.openAIModel) } }
+
+    var openAIAPIKey: String? { _ = secretsVersion; return keychain.string(.openAIAPIKey) }
+
+    func setOpenAIAPIKey(_ key: String?) {
+        keychain.set(key?.trimmingCharacters(in: .whitespacesAndNewlines), for: .openAIAPIKey)
+        secretsVersion += 1
+    }
+
+    var openAIProvider: OpenAIProvider? {
+        guard let key = openAIAPIKey, !key.isEmpty else { return nil }
+        return OpenAIProvider(key: key, model: openAIModel)
+    }
+
     // Claude (non-secret)
     var claudeEndpoint: String { didSet { defaults.set(claudeEndpoint, forKey: Keys.endpoint) } }
     var claudeModel: String { didSet { defaults.set(claudeModel, forKey: Keys.claudeModel) } }
@@ -42,6 +57,7 @@ final class SettingsStore {
         static let showThinking = "agent.showThinkingSummaries"
         static let requireConfirmation = "agent.requireConfirmation"
         static let primaryModel = "model.primary"
+        static let openAIModel = "openai.model"
         static let endpoint = "claude.endpoint"
         static let claudeModel = "claude.model"
     }
@@ -54,6 +70,7 @@ final class SettingsStore {
         showThinkingSummaries = defaults.object(forKey: Keys.showThinking) as? Bool ?? true
         requireConfirmation = defaults.object(forKey: Keys.requireConfirmation) as? Bool ?? true
         primaryModel = defaults.string(forKey: Keys.primaryModel).flatMap(PrimaryModel.init) ?? .applePrivateCloud
+        openAIModel = defaults.string(forKey: Keys.openAIModel) ?? OpenAIProvider.defaultModel
         claudeEndpoint = defaults.string(forKey: Keys.endpoint) ?? ClaudeConfig.defaultEndpoint.absoluteString
         claudeModel = defaults.string(forKey: Keys.claudeModel) ?? ClaudeConfig.defaultModel
     }
@@ -69,7 +86,11 @@ final class SettingsStore {
 
     /// `sk-…abcd` for display once a key is saved.
     var maskedAPIKey: String? {
-        guard let key = claudeAPIKey, key.count > 8 else { return claudeAPIKey == nil ? nil : "••••" }
+        Self.mask(claudeAPIKey)
+    }
+
+    static func mask(_ key: String?) -> String? {
+        guard let key, key.count > 8 else { return key == nil ? nil : "••••" }
         return String(key.prefix(3)) + "…" + String(key.suffix(4))
     }
 

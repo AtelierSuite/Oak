@@ -3,7 +3,7 @@ import Foundation
 /// Read-only tools may run concurrently with each other (#7).
 extension AgentTool {
     var runsConcurrently: Bool { Self.readOnlyNames.contains(spec.name) }
-    static var readOnlyNames: Set<String> { ["snapshot", "screenshot", "read_text"] }
+    static var readOnlyNames: Set<String> { ["extract", "find", "snapshot", "screenshot", "read_text"] }
 }
 
 /// Holds every tool and dispatches calls: schema validation, control gating, errors (#7).
