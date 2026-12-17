@@ -141,11 +141,14 @@ struct BrowserEngineTests {
 
     @Test func dialogsAreRecordedForTheAgent() async throws {
         let engine = try await TestBrowser.load("grid")
+        let app = AppModel(browser: engine)
         engine.agentHandlesDialogs = true
         // The dialog may interrupt this very call (dialogOpened), which is expected.
         _ = try? await engine.bridge.evaluate("setTimeout(() => { window.answer = confirm('Delete everything?'); }, 0); return 1;")
         for _ in 0..<50 where engine.pendingDialog == nil { try await Task.sleep(for: .milliseconds(50)) }
         let dialog = try #require(engine.pendingDialog)
+        let result = await app.session.registry.run(ToolCall(id: "pending", name: "extract", input: ["kind": "links"]), app: app)
+        #expect(result.isError && result.joinedText.contains("dialog tool"))
         #expect(dialog.kind == .confirm)
         #expect(dialog.message == "Delete everything?")
         let snap = try await engine.observer.snapshot(mode: .compact)

@@ -209,6 +209,7 @@ enum BrowserTools {
             .init("limit", .integer(description: "Row count (default 20)", minimum: 1, maximum: 50), required: false),
         ]), requiresPageLock: false)) { input, c in
         let b = try browser(c)
+        guard b.pendingDialog == nil else { return .error("Blocked by a pending dialog. Use the dialog tool.") }
         let rows = try await b.bridge.callHelper("extract", [
             input["ref"] ?? .null, .string(try input.requiredString("kind")),
             .number(Double(input.int("offset") ?? 0)), .number(Double(input.int("limit") ?? 20))

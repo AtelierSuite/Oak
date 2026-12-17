@@ -363,7 +363,8 @@
         if (el.tagName !== "BODY" && el.tagName !== "HTML" && el.tagName !== "LABEL") { role = "clickable"; }
       }
       const isHeading = role === "heading";
-      const containerMatch = options.containerRole === role && ["table", "list", "grid", "treegrid"].includes(role);
+      if (options.filterRole && role !== options.filterRole && !LANDMARK_ROLES.has(role)) { return { depth, pointer }; }
+      const containerMatch = options.filterRole === role && ["table", "list", "grid", "treegrid"].includes(role);
       const interesting = role && (containerMatch || INTERACTIVE_ROLES.has(role) || LANDMARK_ROLES.has(role) || isHeading);
       if (!interesting || !visible(el, style)) { return { depth, pointer }; }
       const rect = rectOf(el);
@@ -373,7 +374,7 @@
       if (options.viewportOnly && !inView && !LANDMARK_ROLES.has(role)) { return { depth, pointer }; }
       const name = accessibleName(el);
       if (role === "clickable" && !name) { return { depth, pointer }; }
-      const ref = refFor(el, role, name);
+      const ref = onItem ? null : refFor(el, role, name);
       const item = {
         ref, role, name, depth,
         tag: el.tagName.toLowerCase(),
@@ -394,7 +395,7 @@
       if (isHeading) { item.level = parseInt(el.getAttribute("aria-level") || el.tagName.slice(1), 10) || 2; }
       if (role === "link" && options.includeHref) { item.href = clip(el.getAttribute("href"), 80); }
       if (isSecretField(el)) { item.secret = true; }
-      if (onItem) { stopped = onItem(item) === false; } else { out.push(item); }
+      if (onItem) { stopped = onItem(item, el) === false; } else { out.push(item); }
       return { depth: depth + 1, pointer };
     }
 
@@ -465,16 +466,18 @@
     const role = (filters.role || "").toLowerCase();
     const name = (filters.name || "").toLowerCase();
     const text = (filters.text || "").toLowerCase();
-    collect({ viewportOnly: false, containerRole: role }, item => {
+    collect({ viewportOnly: false, filterRole: role }, (item, el) => {
       ancestors.length = item.depth;
       const context = ancestors.findLast(parent => parent && parent.landmark);
       ancestors.push(item);
-      if (role && item.role.toLowerCase() !== role) { return; }
+      if (item.landmark && !role) { return; }
+      if (role && item.role !== role) { return; }
       const label = (item.name || "").toLowerCase();
       if (name && !label.includes(name)) { return; }
       if (text && !label.includes(text) && !String(item.value || "").toLowerCase().includes(text)) { return; }
-      if (seen.has(item.ref)) { return; }
-      seen.add(item.ref);
+      if (seen.has(el)) { return; }
+      seen.add(el);
+      item.ref = refFor(el, item.role, item.name);
       let line = formatItem({ ...item, depth: 0 }, {});
       if (context) { line += " in " + context.role + " " + JSON.stringify(clip(context.name || "", 60)); }
       lines.push(line);
@@ -609,7 +612,7 @@
     const root = ref ? resolve(ref) : document.body;
     reresolved = [];
     if (!root) { throw new Error(ref ? missing(ref) : "No page body"); }
-    if (root.closest("[data-oak-secret]") || root.querySelector("[data-oak-secret]")) {
+    if (root.closest("[data-oak-secret]") || secretGuard(null).hasSecret) {
       throw new Error("Extraction blocked in a container with a secret field");
     }
     const shown = el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
@@ -627,11 +630,12 @@
       entries = Array.from(root.querySelectorAll("a[href]")).filter(shown);
       if (root.matches("a[href]") && shown(root)) { entries.unshift(root); }
     } else {
-      const container = first(root, listSelector) || (ref ? root : first(root, "main,[role=main]") || root);
-      const children = Array.from(container.children).filter(shown);
-      if (container.matches(listSelector)) {
-        entries = children.filter(el => el.matches("li,[role=listitem]"));
-      } else {
+      function listEntries(scope) {
+        const container = first(scope, listSelector) || scope;
+        const children = Array.from(container.children).filter(shown);
+        if (container.matches(listSelector)) {
+          return children.filter(el => el.matches("li,[role=listitem]"));
+        }
         // Cards and similar repeated siblings. Ignore one-off wrappers and headings.
         const groups = new Map();
         for (const el of children) {
@@ -639,8 +643,12 @@
           if (!groups.has(key)) { groups.set(key, []); }
           groups.get(key).push(el);
         }
-        entries = Array.from(groups.values()).sort((a, b) => b.length - a.length)[0] || [];
+        const largest = Array.from(groups.values()).sort((a, b) => b.length - a.length)[0];
+        return largest && largest.length > 1 ? largest : [];
       }
+      const main = !ref && first(root, "main,[role=main]");
+      entries = listEntries(main || root);
+      if (main && !entries.length) { entries = listEntries(root); }
     }
 
     function rowData(row) {
@@ -1171,10 +1179,14 @@
       for (const el of root.querySelectorAll("[data-oak-secret]")) {
         if ((el.value || el.textContent || "").length > 0) { filled.push(el); }
       }
-      for (const host of root.querySelectorAll("*")) { if (host.shadowRoot) { scan(host.shadowRoot); } }
+      for (const host of root.querySelectorAll("*")) {
+        if (host.shadowRoot) { scan(host.shadowRoot); }
+        if (host.tagName === "IFRAME" || host.tagName === "FRAME") {
+          if (host.contentDocument) { scan(host.contentDocument); }
+        }
+      }
     };
     scan(document);
-    for (const f of document.querySelectorAll("iframe")) { try { if (f.contentDocument) { scan(f.contentDocument); } } catch (e) {} }
     const out = { hasSecret: filled.length > 0, targetContainsSecret: false, visibleNonPassword: false };
     for (const el of filled) {
       const isPassword = (el.getAttribute("type") || "").toLowerCase() === "password";

@@ -134,6 +134,9 @@ enum SecretTools {
     static func gate(app: AppModel) -> (ToolCall, ToolSpec) async -> String? {
         { [weak app] call, _ in
             guard let app, ["eval_js", "read_text", "extract", "screenshot"].contains(call.name) else { return nil }
+            if call.name == "extract", app.browser.pendingDialog != nil {
+                return "Blocked by a pending dialog. Use the dialog tool."
+            }
             guard let guardInfo = try? await app.browser.bridge.callHelper("secretGuard", [call.input.string("ref").map(JSONValue.string) ?? .null], timeout: 5),
                   guardInfo["hasSecret"]?.boolValue == true else { return nil }
             switch call.name {

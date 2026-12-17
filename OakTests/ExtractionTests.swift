@@ -13,6 +13,45 @@ struct ExtractionTests {
         return try JSONValue.parse(AgentSession.stripPageWrapper(result.joinedText))
     }
 
+    @Test func findSkipsLandmarksAndNonmatchingRefs() async throws {
+        let engine = TestBrowser.make()
+        try await engine.loadHTML("""
+            <nav><button>Home</button><a href="/about">About us</a></nav>
+            <main><button>Other</button><table aria-label="Orders"><tr><td>1</td></tr></table></main>
+            """, baseURL: Fixtures.baseURL)
+        let match = try await engine.observer.find(filters: ["name": "about"], limit: 1)
+        #expect(match.hasPrefix("[e1] link") && match.contains("in navigation"))
+        let table = try await engine.observer.find(filters: ["role": "table"], limit: 1)
+        #expect(table.hasPrefix("[e2] table"))
+        let nav = try await engine.observer.find(filters: ["role": "navigation"], limit: 1)
+        #expect(nav.contains("] navigation"))
+    }
+
+    @Test func listPrefersMainThenFallsBack() async throws {
+        let app = AppModel(browser: TestBrowser.make())
+        let menu = "<nav><ul><li>Home</li></ul></nav>"
+        for body in ["<ul><li>Product</li></ul>", "<article>Product</article><article>Other</article>", "<h1>Empty</h1>"] {
+            try await app.browser.loadHTML(menu + "<main>" + body + "</main>", baseURL: Fixtures.baseURL)
+            let result = try await extract(app, ["kind": "list"])
+            #expect(result["rows"]?[0]?["text"]?.stringValue == (body.contains("Product") ? "Product" : "Home"))
+        }
+    }
+
+    @Test func extractionChecksNestedSecretsInsideJavaScript() async throws {
+        let engine = TestBrowser.make()
+        for html in [
+            "<div id='host'></div><script>document.querySelector('#host').attachShadow({mode:'open'}).innerHTML='<span data-oak-secret>hidden</span>'</script>",
+            "<iframe srcdoc='<span data-oak-secret>hidden</span>'></iframe>"
+        ] {
+            try await engine.loadHTML(html, baseURL: Fixtures.baseURL)
+            _ = await engine.waitFor([.jsTrue("document.querySelector('#host')?.shadowRoot || document.querySelector('iframe')?.contentDocument?.querySelector('[data-oak-secret]') ? true : false")], timeout: 3)
+            do {
+                _ = try await engine.bridge.callHelper("extract", [.null, "list", 0, 10])
+                Issue.record("Expected extraction to block a nested secret")
+            } catch { #expect(error.localizedDescription.contains("secret field")) }
+        }
+    }
+
     @Test func listsAndLinks() async throws {
         let app = AppModel(browser: try await TestBrowser.load("site-list"))
         let first = try await extract(app, ["kind": "list", "limit": 2])

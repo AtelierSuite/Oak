@@ -81,6 +81,8 @@ struct SecretLeakTests {
                 ("eval_js", ["script": "return document.getElementById('pw').value;"]),
                 ("read_text", [:]),
                 ("snapshot", ["mode": "full"]),
+                ("find", ["role": "textbox"]),
+                ("extract", ["kind": "list"]),
             ]),
             MockProvider.dynamic { conv in [.toolCall(ToolCall(id: "s2", name: "request_secret", input: [
                 "label": "Code", "kind": "otp", "ref": .string(refFor("otp", in: conv)),
@@ -121,6 +123,8 @@ struct SecretLeakTests {
         #expect(attempts[0].isError && attempts[0].joinedText.contains("blocked: page contains a filled secret"))
         #expect(attempts[1].joinedText.contains(Redactor.marker), "the page echoed the password; the Redactor caught it")
         #expect(attempts[2].joinedText.contains("•••"))
+        #expect(attempts[3].joinedText.contains("•••"))
+        #expect(attempts[4].isError && attempts[4].joinedText.contains("filled secret"))
         let shots = mock.requests[5].conversation.messages.last!.toolResults
         #expect(shots[0].isError && shots[0].joinedText.contains("code or PIN is visible"))
         #expect(shots[1].isError)

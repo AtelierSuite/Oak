@@ -43,6 +43,8 @@ struct OpenAIProviderTests {
         for try await event in provider.respond(to: conversation, tools: tools, system: "Oak") { events.append(event) }
         #expect(events == [.textDelta("Found it."), .usage(TokenUsage()), .turnEnded(.endTurn)])
         let request = try #require(transport.requests.last)
+        #expect(request.timeoutInterval == 600)
+        #expect(request.value(forHTTPHeaderField: "Accept") == "text/event-stream")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
         let body = try JSONValue.parse(try #require(request.httpBody))
         #expect(!body.jsonString.contains("test-key"))
@@ -72,7 +74,7 @@ struct OpenAIProviderTests {
     @Test func mapsHTTPFailuresWithoutEchoingResponseBodies() async {
         let transport = FixtureTransport([
             .init(status: 401, body: "sensitive"),
-            .init(status: 429, headers: ["retry-after": "2"], body: "sensitive")
+            .init(status: 429, headers: ["retry-after": "61"], body: "sensitive")
         ])
         let provider = OpenAIProvider(key: "test", model: "", transport: transport)
         #expect(provider.model == OpenAIProvider.defaultModel)
@@ -82,8 +84,49 @@ struct OpenAIProviderTests {
             for try await _ in provider.respond(to: AgentConversation(), tools: [], system: "Oak") {}
             Issue.record("Expected rate limit")
         } catch {
-            #expect(error as? ProviderError == .rateLimited(retryAfter: 2))
+            #expect(error as? ProviderError == .rateLimited(retryAfter: 61))
         }
+    }
+
+    @Test func retriesBeforeStreamingOnly() async {
+        let transport = FixtureTransport([
+            .init(status: 429, headers: ["retry-after": "3"], body: ""),
+            .init(status: 503, body: ""),
+            .init(body: #"""
+            data: {"type":"response.output_text.delta","delta":"OK"}
+            data: {"type":"response.completed","response":{}}
+            """#)
+        ])
+        let provider = OpenAIProvider(key: "test", model: "", transport: transport, sleep: { delay in
+            if transport.requests.count == 1 { #expect(delay == 3) }
+            else { #expect((2...2.5).contains(delay)) }
+        })
+        #expect(await provider.testConnection() == nil)
+        #expect(transport.requests.count == 3)
+        let busy = FixtureTransport(Array(repeating: .init(status: 500, body: ""), count: 4))
+        let failed = OpenAIProvider(key: "test", model: "", transport: busy, sleep: { _ in })
+        #expect(await failed.testConnection() != nil)
+        #expect(busy.requests.count == 3)
+    }
+
+    @Test func incompleteAndOverflow() async throws {
+        let transport = FixtureTransport([
+            .init(body: #"data: {"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}"#),
+            .init(body: #"data: {"type":"response.incomplete","response":{"incomplete_details":{"reason":"content_filter"}}}"#),
+            .init(status: 400, body: #"{"error":{"code":"context_length_exceeded","message":"private"}}"#),
+            .init(body: #"data: {"type":"response.failed","response":{"error":{"code":"context_length_exceeded"}}}"#)
+        ])
+        let provider = OpenAIProvider(key: "test", model: "", transport: transport)
+        var events: [ProviderEvent] = []
+        for try await event in provider.respond(to: AgentConversation(), tools: [], system: "Oak") { events.append(event) }
+        #expect(events.last == .turnEnded(.maxTokens))
+        for expected in [ProviderError.refusal(category: nil), .contextOverflow, .contextOverflow] {
+            do {
+                for try await _ in provider.respond(to: AgentConversation(), tools: [], system: "Oak") {}
+                Issue.record("Expected provider error")
+            } catch { #expect(error as? ProviderError == expected) }
+        }
+        #expect(transport.requests.count == 4)
     }
 
     @Test func independentCredentialsAndRouting() async {

@@ -13,11 +13,15 @@ nonisolated struct OpenAIProvider: AgentModelProvider {
     private let key: String
     private let transport: any HTTPTransport
 
-    init(key: String, model: String, transport: any HTTPTransport = URLSessionTransport()) {
+    private let sleep: @Sendable (TimeInterval) async throws -> Void
+
+    init(key: String, model: String, transport: any HTTPTransport = URLSessionTransport(),
+         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
         self.key = key
         let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
         self.model = name.isEmpty ? Self.defaultModel : name
         self.transport = transport
+        self.sleep = sleep
     }
 
     func isAvailable() async -> Availability {
@@ -77,24 +81,56 @@ nonisolated struct OpenAIProvider: AgentModelProvider {
         ]
         var request = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
         request.httpMethod = "POST"
+        request.timeoutInterval = 600
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try body.jsonData()
         return request
     }
 
+    /// Only retry rejected HTTP requests. Never replay a turn once streaming has begun.
+    private func openStream(_ request: URLRequest) async throws -> StreamedResponse {
+        var retries = 0
+        while true {
+            try Task.checkCancellation()
+            let response = try await transport.send(request)
+            switch response.status {
+            case 200: return response
+            case 401, 403: throw ProviderError.authentication("Check OpenAI key and model access.")
+            case 429, 500...599:
+                let retryAfter = response.header("Retry-After").flatMap(Double.init).flatMap {
+                    $0.isFinite && $0 >= 0 ? $0 : nil
+                }
+                guard retries < 2, (retryAfter ?? 0) <= 60 else {
+                    if response.status == 429 { throw ProviderError.rateLimited(retryAfter: retryAfter) }
+                    throw ProviderError.server(status: response.status, message: "OpenAI is unavailable.")
+                }
+                let delay = retryAfter ?? (pow(2.0, Double(retries)) + Double.random(in: 0...0.5))
+                retries += 1
+                try await sleep(delay)
+            case 400:
+                // Inspect only the error code. The message may echo private request data.
+                var body = ""
+                for try await line in response.lines {
+                    guard body.utf8.count + line.utf8.count <= 16_384 else { break }
+                    body += line
+                }
+                if let json = try? JSONValue.parse(body), json["error"]?["code"] == "context_length_exceeded" {
+                    throw ProviderError.contextOverflow
+                }
+                fallthrough
+            default:
+                throw ProviderError.badRequest("OpenAI rejected the request. Check the model and its supported inputs.")
+            }
+        }
+    }
+
     func respond(to conversation: AgentConversation, tools: [ToolSpec], system: String) -> AsyncThrowingStream<ProviderEvent, Error> {
         AsyncThrowingStream { stream in
             let task = Task {
                 do {
-                    let response = try await transport.send(request(conversation, tools: tools, system: system))
-                    switch response.status {
-                    case 200: break
-                    case 401, 403: throw ProviderError.authentication("Check OpenAI key and model access.")
-                    case 429: throw ProviderError.rateLimited(retryAfter: response.header("Retry-After").flatMap(Double.init))
-                    case 400..<500: throw ProviderError.badRequest("OpenAI rejected the request. Check the model and its supported inputs.")
-                    default: throw ProviderError.server(status: response.status, message: "OpenAI is unavailable.")
-                    }
+                    let response = try await openStream(request(conversation, tools: tools, system: system))
                     var parser = OpenAIStream()
                     for try await line in response.lines {
                         try Task.checkCancellation()
