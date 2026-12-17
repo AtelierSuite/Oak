@@ -13,6 +13,7 @@ nonisolated struct OpenAIProvider: AgentModelProvider {
     private let key: String
     private let transport: any HTTPTransport
 
+    private var isConnectionTest = false
     private let sleep: @Sendable (TimeInterval) async throws -> Void
 
     init(key: String, model: String, transport: any HTTPTransport = URLSessionTransport(),
@@ -32,7 +33,9 @@ nonisolated struct OpenAIProvider: AgentModelProvider {
         var conversation = AgentConversation()
         conversation.appendUser("Reply with OK.")
         do {
-            for try await _ in respond(to: conversation, tools: [], system: "Be concise.") {}
+            var probe = self
+            probe.isConnectionTest = true
+            for try await _ in probe.respond(to: conversation, tools: [], system: "Be concise.") {}
             return nil
         } catch { return error.localizedDescription }
     }
@@ -81,7 +84,7 @@ nonisolated struct OpenAIProvider: AgentModelProvider {
         ]
         var request = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
         request.httpMethod = "POST"
-        request.timeoutInterval = 600
+        request.timeoutInterval = isConnectionTest ? 30 : 600
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -102,7 +105,7 @@ nonisolated struct OpenAIProvider: AgentModelProvider {
                 let retryAfter = response.header("Retry-After").flatMap(Double.init).flatMap {
                     $0.isFinite && $0 >= 0 ? $0 : nil
                 }
-                guard retries < 2, (retryAfter ?? 0) <= 60 else {
+                guard !isConnectionTest, retries < 2, (retryAfter ?? 0) <= 60 else {
                     if response.status == 429 { throw ProviderError.rateLimited(retryAfter: retryAfter) }
                     throw ProviderError.server(status: response.status, message: "OpenAI is unavailable.")
                 }

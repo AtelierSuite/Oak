@@ -1182,7 +1182,13 @@
       for (const host of root.querySelectorAll("*")) {
         if (host.shadowRoot) { scan(host.shadowRoot); }
         if (host.tagName === "IFRAME" || host.tagName === "FRAME") {
-          if (host.contentDocument) { scan(host.contentDocument); }
+          // Frame access can throw during navigation. Keep scanning the other roots.
+          try {
+            const doc = host.contentDocument;
+            if (doc) { scan(doc); }
+          } catch (error) {
+            if (error.name !== "SecurityError") { throw error; }
+          }
         }
       }
     };

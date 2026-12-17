@@ -138,7 +138,10 @@ enum SecretTools {
                 return "Blocked by a pending dialog. Use the dialog tool."
             }
             guard let guardInfo = try? await app.browser.bridge.callHelper("secretGuard", [call.input.string("ref").map(JSONValue.string) ?? .null], timeout: 5),
-                  guardInfo["hasSecret"]?.boolValue == true else { return nil }
+                  let hasSecret = guardInfo["hasSecret"]?.boolValue else {
+                return "Blocked because Oak could not check the page for filled secrets."
+            }
+            guard hasSecret else { return nil }
             switch call.name {
             case "eval_js", "extract":
                 return "blocked: page contains a filled secret"

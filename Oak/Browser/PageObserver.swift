@@ -61,7 +61,7 @@ final class PageObserver {
     // MARK: Snapshot
 
     func find(filters: [String: JSONValue], limit: Int) async throws -> String {
-        if engine.pendingDialog != nil { return "Blocked by a pending dialog. Use the dialog tool." }
+        if engine.pendingDialog != nil { throw JSBridgeError.dialogOpened }
         let result = try await engine.bridge.callHelper("find", [.object(filters), .number(Double(limit))])
         var lines = result["lines"]?.arrayValue?.compactMap(\.stringValue) ?? []
         var seen: Set<String> = []

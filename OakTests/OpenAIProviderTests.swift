@@ -88,7 +88,17 @@ struct OpenAIProviderTests {
         }
     }
 
-    @Test func retriesBeforeStreamingOnly() async {
+    @Test func connectionCheckDoesNotWaitForRetries() async {
+        let transport = FixtureTransport([.init(status: 429, headers: ["Retry-After": "60"], body: "")])
+        let provider = OpenAIProvider(key: "test", model: "", transport: transport, sleep: { _ in
+            Issue.record("A connection check should not back off")
+        })
+        #expect(await provider.testConnection() != nil)
+        #expect(transport.requests.count == 1)
+        #expect(transport.requests.first?.timeoutInterval == 30)
+    }
+
+    @Test func retriesBeforeStreamingOnly() async throws {
         let transport = FixtureTransport([
             .init(status: 429, headers: ["retry-after": "3"], body: ""),
             .init(status: 503, body: ""),
@@ -101,11 +111,16 @@ struct OpenAIProviderTests {
             if transport.requests.count == 1 { #expect(delay == 3) }
             else { #expect((2...2.5).contains(delay)) }
         })
-        #expect(await provider.testConnection() == nil)
+        for try await _ in provider.respond(to: AgentConversation(), tools: [], system: "Oak") {}
         #expect(transport.requests.count == 3)
         let busy = FixtureTransport(Array(repeating: .init(status: 500, body: ""), count: 4))
         let failed = OpenAIProvider(key: "test", model: "", transport: busy, sleep: { _ in })
-        #expect(await failed.testConnection() != nil)
+        do {
+            for try await _ in failed.respond(to: AgentConversation(), tools: [], system: "Oak") {}
+            Issue.record("Expected retry exhaustion")
+        } catch {
+            #expect(error as? ProviderError == .server(status: 500, message: "OpenAI is unavailable."))
+        }
         #expect(busy.requests.count == 3)
     }
 
