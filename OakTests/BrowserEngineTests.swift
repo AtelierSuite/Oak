@@ -25,6 +25,41 @@ struct BrowserEngineTests {
         #expect(snap.text.contains("Page: \"Shadow and iframe\""))
     }
 
+    @Test func targetedSearchAndTextOnlySnapshot() async throws {
+        let engine = try await TestBrowser.load("shadow-iframe")
+        _ = await engine.waitFor([.jsTrue("document.getElementById('frame').contentDocument.querySelector('button') !== null")], timeout: 5)
+        let full = try await engine.observer.snapshot(mode: .full)
+        let lean = try await engine.observer.snapshot(mode: .full, textOnly: true)
+        #expect(lean.text == full.text)
+        #expect(lean.elements.isEmpty)
+        let matches = try await engine.observer.find(filters: ["role": "button", "text": "BUTTON"], limit: 10)
+        for name in ["Shadow button", "Frame button"] {
+            let item = try #require(full.elements.first { $0.name == name })
+            #expect(matches.contains("[\(item.ref)] button"))
+        }
+        let one = try await engine.observer.find(filters: ["role": "button"], limit: 1)
+        #expect(one.split(separator: "\n").count == 1)
+        let link = try await engine.observer.find(filters: ["name": "about"], limit: 10)
+        #expect(link.contains("About us") && link.contains("navigation"))
+    }
+
+    @Test func targetedSearchReachesBeyondSnapshotLimit() async throws {
+        let engine = TestBrowser.make()
+        let buttons = String(repeating: "<button>Other</button>", count: 800)
+        let html = """
+            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>button { display: block; height: 40px }</style>
+            <main>\(buttons)<button>Last item</button></main>
+            """
+        try await engine.loadHTML(html, baseURL: Fixtures.baseURL)
+        let compact = try await engine.observer.snapshot(mode: .compact, textOnly: true)
+        #expect(!compact.text.contains("Last item"))
+        let matches = try await engine.observer.find(filters: ["name": "last item"], limit: 1)
+        #expect(matches.hasPrefix("[e"))
+        #expect(matches.contains("Last item"))
+        #expect(matches.contains("offscreen"))
+    }
+
     @Test func refsAreStableAcrossSnapshots() async throws {
         let engine = try await TestBrowser.load("shadow-iframe")
         let a = try await engine.observer.snapshot(mode: .full)
@@ -36,6 +71,8 @@ struct BrowserEngineTests {
 
     @Test func passwordAndSecretValuesAreMasked() async throws {
         let engine = try await TestBrowser.load("password")
+        let secret = try await engine.observer.find(filters: ["text": "hunter2-PASSWORD"], limit: 1)
+        #expect(!secret.contains("[e"))
         for mode in PageSnapshot.Mode.allCases {
             let snap = try await engine.observer.snapshot(mode: mode)
             #expect(!snap.text.contains("hunter2-PASSWORD"))
@@ -104,11 +141,24 @@ struct BrowserEngineTests {
 
     @Test func dialogsAreRecordedForTheAgent() async throws {
         let engine = try await TestBrowser.load("grid")
+        let app = AppModel(browser: engine)
         engine.agentHandlesDialogs = true
         // The dialog may interrupt this very call (dialogOpened), which is expected.
         _ = try? await engine.bridge.evaluate("setTimeout(() => { window.answer = confirm('Delete everything?'); }, 0); return 1;")
         for _ in 0..<50 where engine.pendingDialog == nil { try await Task.sleep(for: .milliseconds(50)) }
         let dialog = try #require(engine.pendingDialog)
+        app.arbiter.beginTask()
+        defer { app.arbiter.endTask() }
+        let calls: [(String, JSONValue)] = [
+            ("eval_js", ["script": "return document.title;"]),
+            ("read_text", [:]), ("screenshot", [:]), ("extract", ["kind": "links"]),
+            ("find", ["role": "button"])
+        ]
+        for (name, input) in calls {
+            let result = await app.session.registry.run(ToolCall(id: name, name: name, input: input), app: app)
+            #expect(result.isError && result.joinedText.contains("dialog tool"), "\(name): \(result.joinedText)")
+            #expect(!result.joinedText.contains("<page_content"))
+        }
         #expect(dialog.kind == .confirm)
         #expect(dialog.message == "Delete everything?")
         let snap = try await engine.observer.snapshot(mode: .compact)
@@ -116,6 +166,32 @@ struct BrowserEngineTests {
         try engine.resolveDialog(accept: false, text: nil)
         let answer = try await engine.bridge.evaluate("return window.answer;")
         #expect(answer == false)
+    }
+
+    @Test func secretGateReportsMissingFrame() async throws {
+        let app = AppModel(browser: try await TestBrowser.load("grid"))
+        for name in ["read_text", "extract"] {
+            var input: [String: JSONValue] = ["ref": "f999:e1"]
+            if name == "extract" { input["kind"] = "links" }
+            let call = ToolCall(id: name, name: name, input: .object(input))
+            let result = await app.session.registry.run(call, app: app)
+            #expect(result.isError)
+            #expect(result.joinedText == JSBridgeError.frameGone(999).localizedDescription)
+        }
+    }
+
+    @Test func secretGateHidesUnexpectedScriptErrors() async throws {
+        let engine = try await TestBrowser.load("grid")
+        let app = AppModel(browser: engine)
+        _ = try await engine.bridge.evaluate("""
+            document.querySelectorAll = () => { throw new Error('sensitive fixture text'); };
+            return true;
+            """)
+        let call = ToolCall(id: "read", name: "read_text", input: [:])
+        let result = await app.session.registry.run(call, app: app)
+        #expect(result.isError)
+        #expect(result.joinedText.contains("could not check the page"))
+        #expect(!result.joinedText.contains("sensitive fixture text"))
     }
 
     @Test func normalizesURLs() {

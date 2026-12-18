@@ -8,7 +8,7 @@ enum BrowserTools {
     static let readTextMax = 12000
 
     static func all() -> [any AgentTool] {
-        [navigate, goBack, goForward, reload, listTabs, switchTab, closeTab, snapshot, screenshot, readText,
+        [navigate, goBack, goForward, reload, listTabs, switchTab, closeTab, snapshot, find, extract, screenshot, readText,
          click, type, pressKey, scroll, hover, selectOption, evalJS, waitFor, dialog]
     }
 
@@ -55,7 +55,7 @@ enum BrowserTools {
 
     /// Appends a snapshot of the newly loaded/active page so the agent doesn't need an extra turn.
     private static func withSnapshot(_ header: String, _ b: BrowserEngine, _ c: ToolContext) async -> ToolResult {
-        if let snap = try? await b.observer.snapshot(mode: defaultSnapshotMode(c)) {
+        if let snap = try? await b.observer.snapshot(mode: defaultSnapshotMode(c), textOnly: true) {
             return .text(header + "\n" + pageContent(snap.text, source: snap.url))
         }
         return .text(header)
@@ -153,6 +153,27 @@ enum BrowserTools {
 
     // MARK: Observation
 
+    static let find = ClosureTool(ToolSpec(
+        name: "find",
+        description: "Find controls and headings across the page, including offscreen. Filters combine and ignore case.",
+        inputSchema: .object(properties: [
+            .init("text", .string(description: "Part of the label or displayed value"), required: false),
+            .init("role", .string(description: "Exact role, e.g. button or link"), required: false),
+            .init("name", .string(description: "Part of the accessible name"), required: false),
+            .init("limit", .integer(description: "Maximum matches (default 10)", minimum: 1, maximum: 30), required: false),
+        ]), requiresPageLock: false)) { input, c in
+        let b = try browser(c)
+        var filters: [String: JSONValue] = [:]
+        for key in ["text", "role", "name"] {
+            if let value = input.string(key)?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                filters[key] = .string(value)
+            }
+        }
+        guard !filters.isEmpty else { return .error("Specify text, role or name.") }
+        let matches = try await b.observer.find(filters: filters, limit: input.int("limit") ?? 10)
+        return .text(pageContent(matches, source: b.url?.absoluteString ?? ""))
+    }
+
     static let snapshot = ClosureTool(ToolSpec(
         name: "snapshot",
         description: "List the page's interactive elements and headings with refs (e.g. [e12] button \"Sign in\"). Use refs with click/type. compact = viewport only; full = whole page.",
@@ -162,7 +183,7 @@ enum BrowserTools {
         requiresPageLock: false)) { input, c in
         let b = try browser(c)
         let mode = input.string("mode").flatMap(PageSnapshot.Mode.init(rawValue:)) ?? defaultSnapshotMode(c)
-        let snap = try await b.observer.snapshot(mode: mode)
+        let snap = try await b.observer.snapshot(mode: mode, textOnly: true)
         return .text(pageContent(snap.text, source: snap.url))
     }
 
@@ -176,6 +197,25 @@ enum BrowserTools {
             .image(shot.png),
             .text("Screenshot \(Int(shot.pixelSize.width))x\(Int(shot.pixelSize.height)) px of \(b.url?.absoluteString ?? ""). Coordinates for click/hover are in these pixels."),
         ])
+    }
+
+    static let extract = ClosureTool(ToolSpec(
+        name: "extract",
+        description: "Read table rows, repeated items or links as JSON. Use next_offset for more rows.",
+        inputSchema: .object(properties: [
+            .init("kind", .string(enumValues: ["table", "list", "links"])),
+            .init("ref", .string(description: "Container ref from find or snapshot. Omit to search the page."), required: false),
+            .init("offset", .integer(description: "Rows to skip", minimum: 0), required: false),
+            .init("limit", .integer(description: "Row count (default 20)", minimum: 1, maximum: 50), required: false),
+        ]), requiresPageLock: false)) { input, c in
+        let b = try browser(c)
+        guard b.pendingDialog == nil else { return .error("Blocked by a pending dialog. Use the dialog tool.") }
+        let rows = try await b.bridge.callHelper("extract", [
+            input["ref"] ?? .null, .string(try input.requiredString("kind")),
+            .number(Double(input.int("offset") ?? 0)), .number(Double(input.int("limit") ?? 20))
+        ])
+        let wrapped = pageContent(rows.jsonString, source: b.url?.absoluteString ?? "")
+        return .text(Redactor.redactTokens(wrapped).0)
     }
 
     static let readText = ClosureTool(ToolSpec(

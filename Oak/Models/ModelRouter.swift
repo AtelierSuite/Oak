@@ -1,6 +1,6 @@
 import Foundation
 
-/// Picks the one model a task runs on: Apple Private Cloud Compute or Claude (#9).
+/// Picks the one model a task runs on: Apple Private Cloud Compute, Claude or OpenAI (#9).
 @MainActor
 final class ModelRouter {
     struct Selection {
@@ -33,6 +33,11 @@ final class ModelRouter {
     /// The provider for a task: the primary model, never a fallback.
     func provider() async -> Selection {
         switch settings.primaryModel {
+        case .openAI:
+            guard let provider = settings.openAIProvider else {
+                return Selection(error: String(localized: "Add an OpenAI API key in Settings."))
+            }
+            return Selection(provider: provider)
         case .claude:
             guard let claude = claudeFactory() else {
                 return Selection(error: String(localized: "Claude is the selected model, but no API key is set. Add one in Settings."))
@@ -43,7 +48,7 @@ final class ModelRouter {
             case .success(let p): return Selection(provider: p)
             case .failure(let e):
                 let reason = e.errorDescription ?? String(localized: "Private Cloud Compute is unavailable.")
-                return Selection(error: String(localized: "\(reason) To use Claude instead, choose it as the model in Settings."))
+                return Selection(error: String(localized: "\(reason) To use Claude or OpenAI instead, choose it as the model in Settings."))
             }
         }
     }

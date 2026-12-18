@@ -128,20 +128,40 @@ enum SecretTools {
         }
     }
 
-    /// Registry gate: while a filled secret is on the page, `eval_js` is blocked, `read_text` is
+    /// Registry gate: while a filled secret is on the page, `eval_js` and `extract` are blocked, `read_text` is
     /// blocked on the secret's element or form, and `screenshot` is blocked while a visible
     /// non-password secret (OTP/PIN) is on screen.
     static func gate(app: AppModel) -> (ToolCall, ToolSpec) async -> String? {
         { [weak app] call, _ in
-            guard let app, ["eval_js", "read_text", "screenshot"].contains(call.name) else { return nil }
-            guard let guardInfo = try? await app.browser.bridge.callHelper("secretGuard", [call.input.string("ref").map(JSONValue.string) ?? .null], timeout: 5),
-                  guardInfo["hasSecret"]?.boolValue == true else { return nil }
+            guard let app, ["eval_js", "read_text", "extract", "screenshot"].contains(call.name) else { return nil }
+            if app.browser.pendingDialog != nil { return JSBridgeError.dialogOpened.localizedDescription }
+            let unavailable = "Blocked because Oak could not check the page for filled secrets."
+            let guardInfo: JSONValue
+            do {
+                let ref = call.input.string("ref").map(JSONValue.string) ?? .null
+                guardInfo = try await app.browser.bridge.callHelper("secretGuard", [ref], timeout: 5)
+            } catch let error as JSBridgeError {
+                // Don't forward arbitrary JavaScript exception text from a secret check.
+                if case .exception(let message) = error {
+                    let noPage = "No page is loaded yet (navigate first)"
+                    return message.contains(noPage) ? noPage : unavailable
+                }
+                return error.localizedDescription
+            } catch is CancellationError {
+                return "Cancelled"
+            } catch {
+                return unavailable
+            }
+            guard let hasSecret = guardInfo["hasSecret"]?.boolValue,
+                  let targetContainsSecret = guardInfo["targetContainsSecret"]?.boolValue,
+                  let visibleNonPassword = guardInfo["visibleNonPassword"]?.boolValue else { return unavailable }
+            guard hasSecret else { return nil }
             switch call.name {
-            case "eval_js":
+            case "eval_js", "extract":
                 return "blocked: page contains a filled secret"
-            case "read_text" where guardInfo["targetContainsSecret"]?.boolValue == true:
+            case "read_text" where targetContainsSecret:
                 return "blocked: page contains a filled secret"
-            case "screenshot" where guardInfo["visibleNonPassword"]?.boolValue == true:
+            case "screenshot" where visibleNonPassword:
                 return "blocked: a filled code or PIN is visible; scroll it off-screen or use snapshot"
             default:
                 return nil

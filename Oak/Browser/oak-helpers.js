@@ -226,6 +226,8 @@
     switch (tag) {
       case "A": return el.hasAttribute("href") ? "link" : null;
       case "BUTTON": return "button";
+      case "TABLE": return "table";
+      case "UL": case "OL": return "list";
       case "SUMMARY": return "button";
       case "SELECT": return el.multiple ? "listbox" : "combobox";
       case "TEXTAREA": return "textbox";
@@ -342,7 +344,8 @@
 
   // MARK: Snapshot -------------------------------------------------------------
 
-  function collect(options) {
+  function collect(options, onItem) {
+    let stopped = false;
     const out = [];
     const active = deepActiveElement();
     let visited = 0;
@@ -360,7 +363,9 @@
         if (el.tagName !== "BODY" && el.tagName !== "HTML" && el.tagName !== "LABEL") { role = "clickable"; }
       }
       const isHeading = role === "heading";
-      const interesting = role && (INTERACTIVE_ROLES.has(role) || LANDMARK_ROLES.has(role) || isHeading);
+      if (options.filterRole && role !== options.filterRole && !LANDMARK_ROLES.has(role)) { return { depth, pointer }; }
+      const containerMatch = options.filterRole === role && ["table", "list", "grid", "treegrid"].includes(role);
+      const interesting = role && (containerMatch || INTERACTIVE_ROLES.has(role) || LANDMARK_ROLES.has(role) || isHeading);
       if (!interesting || !visible(el, style)) { return { depth, pointer }; }
       const rect = rectOf(el);
       const inView = inViewport(rect);
@@ -369,7 +374,7 @@
       if (options.viewportOnly && !inView && !LANDMARK_ROLES.has(role)) { return { depth, pointer }; }
       const name = accessibleName(el);
       if (role === "clickable" && !name) { return { depth, pointer }; }
-      const ref = refFor(el, role, name);
+      const ref = onItem ? null : refFor(el, role, name);
       const item = {
         ref, role, name, depth,
         tag: el.tagName.toLowerCase(),
@@ -390,14 +395,14 @@
       if (isHeading) { item.level = parseInt(el.getAttribute("aria-level") || el.tagName.slice(1), 10) || 2; }
       if (role === "link" && options.includeHref) { item.href = clip(el.getAttribute("href"), 80); }
       if (isSecretField(el)) { item.secret = true; }
-      out.push(item);
+      if (onItem) { stopped = onItem(item, el) === false; } else { out.push(item); }
       return { depth: depth + 1, pointer };
     }
 
     function walk(root, depth, parentPointer) {
       // root: Document, ShadowRoot or Element whose children we visit.
       for (let c = root.firstElementChild; c; c = c.nextElementSibling) {
-        if (visited > MAX_NODES) { return; }
+        if (stopped || visited > MAX_NODES) { return; }
         visit(c, depth, parentPointer);
       }
     }
@@ -412,7 +417,7 @@
       if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEMPLATE" || tag === "HEAD") { return; }
       if (SKIP_SVG_TAGS.has(tag.toUpperCase()) && !el.hasAttribute("role") && !el.hasAttribute("onclick")) { return; }
       const r = consider(el, depth, parentPointer);
-      if (r.skip) { return; }
+      if (stopped || r.skip) { return; }
       if (el.shadowRoot) { walk(el.shadowRoot, r.depth, r.pointer); }
       if (tag === "IFRAME" || tag === "FRAME") {
         try {
@@ -455,6 +460,32 @@
     return line;
   }
 
+  // Filter before snapshot formatting/truncation. Use only snapshot-safe names and masked values.
+  function find(filters, limit) {
+    const lines = [], ancestors = [], seen = new Set();
+    const role = (filters.role || "").toLowerCase();
+    const name = (filters.name || "").toLowerCase();
+    const text = (filters.text || "").toLowerCase();
+    collect({ viewportOnly: false, filterRole: role }, (item, el) => {
+      ancestors.length = item.depth;
+      const context = ancestors.findLast(parent => parent && parent.landmark);
+      ancestors.push(item);
+      if (item.landmark && !role) { return; }
+      if (role && item.role !== role) { return; }
+      const label = (item.name || "").toLowerCase();
+      if (name && !label.includes(name)) { return; }
+      if (text && !label.includes(text) && !String(item.value || "").toLowerCase().includes(text)) { return; }
+      if (seen.has(el)) { return; }
+      seen.add(el);
+      item.ref = refFor(el, item.role, item.name);
+      let line = formatItem({ ...item, depth: 0 }, {});
+      if (context) { line += " in " + context.role + " " + JSON.stringify(clip(context.name || "", 60)); }
+      lines.push(line);
+      return lines.length < limit;
+    });
+    return { frameKey, lines };
+  }
+
   function snapshot(options) {
     options = options || {};
     const compact = options.mode !== "full";
@@ -490,7 +521,7 @@
     return {
       frameKey,
       text: header.concat(lines).join("\n"),
-      elements: elements,
+      elements: options.textOnly ? [] : elements,
       url: location.href,
       title: document.title,
       viewport: { width: window.innerWidth, height: window.innerHeight },
@@ -574,6 +605,85 @@
     return String(s || "")
       .replace(/[ \t ]+/g, " ")
       .split("\n").map(l => l.trim()).filter(Boolean).join("\n");
+  }
+
+  // Keep complete rows so pagination never cuts a JSON string or a URL in half.
+  function extract(ref, kind, offset, limit) {
+    const root = ref ? resolve(ref) : document.body;
+    reresolved = [];
+    if (!root) { throw new Error(ref ? missing(ref) : "No page body"); }
+    if (root.closest("[data-oak-secret]") || secretGuard(null).hasSecret) {
+      throw new Error("Extraction blocked in a container with a secret field");
+    }
+    const shown = el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+    const first = (parent, selector) => parent.matches(selector) ? parent :
+      Array.from(parent.querySelectorAll(selector)).find(shown);
+    const tableSelector = "table,[role=table],[role=grid],[role=treegrid]";
+    const rowSelector = "tr,[role=row]";
+    const listSelector = "ul,ol,[role=list]";
+    let entries;
+    if (kind === "table") {
+      const table = first(root, tableSelector);
+      entries = table ? Array.from(table.querySelectorAll(rowSelector))
+        .filter(row => row.closest(tableSelector) === table && shown(row)) : [];
+    } else if (kind === "links") {
+      entries = Array.from(root.querySelectorAll("a[href]")).filter(shown);
+      if (root.matches("a[href]") && shown(root)) { entries.unshift(root); }
+    } else {
+      function listEntries(scope) {
+        const container = first(scope, listSelector) || scope;
+        const children = Array.from(container.children).filter(shown);
+        if (container.matches(listSelector)) {
+          return children.filter(el => el.matches("li,[role=listitem]"));
+        }
+        // Cards and similar repeated siblings. Ignore one-off wrappers and headings.
+        const groups = new Map();
+        for (const el of children) {
+          const key = el.tagName + ":" + (el.getAttribute("role") || "");
+          if (!groups.has(key)) { groups.set(key, []); }
+          groups.get(key).push(el);
+        }
+        const largest = Array.from(groups.values()).sort((a, b) => b.length - a.length)[0];
+        return largest && largest.length > 1 ? largest : [];
+      }
+      const main = !ref && first(root, "main,[role=main]");
+      entries = listEntries(main || root);
+      if (main && !entries.length) { entries = listEntries(root); }
+    }
+
+    function rowData(row) {
+      if (kind === "table") {
+        const cells = Array.from(row.querySelectorAll("th,td,[role=cell],[role=gridcell],[role=columnheader],[role=rowheader]"))
+          .filter(cell => cell.closest(rowSelector) === row && shown(cell));
+        const values = cells.slice(0, 12).map(cell => clip(cell.innerText, 160));
+        if (cells.length > 12) { values.push("…" + (cells.length - 12) + " more"); }
+        return values;
+      }
+      const item = { text: clip(row.innerText, 240) };
+      const link = first(row, "a[href]");
+      if (link && /^https?:$/.test(link.protocol) && !link.username && !link.password && link.href.length <= 1024) {
+        item.href = link.href;
+      }
+      const image = first(row, "img[alt]");
+      if (image && image.alt) { item.alt = clip(image.alt, 100); }
+      return item;
+    }
+
+    const rows = [];
+    let size = 0;
+    for (const entry of entries.slice(offset, offset + limit)) {
+      const row = rowData(entry);
+      size += JSON.stringify(row).length + 1;
+      if (rows.length && size > 8000) { break; }
+      rows.push(row);
+    }
+    const next = offset + rows.length;
+    const result = { rows };
+    if (entries.length > next) {
+      result.remaining = "…" + (entries.length - next) + " more";
+      result.next_offset = next;
+    }
+    return result;
   }
 
   function readText(ref, maxChars) {
@@ -1069,10 +1179,20 @@
       for (const el of root.querySelectorAll("[data-oak-secret]")) {
         if ((el.value || el.textContent || "").length > 0) { filled.push(el); }
       }
-      for (const host of root.querySelectorAll("*")) { if (host.shadowRoot) { scan(host.shadowRoot); } }
+      for (const host of root.querySelectorAll("*")) {
+        if (host.shadowRoot) { scan(host.shadowRoot); }
+        if (host.tagName === "IFRAME" || host.tagName === "FRAME") {
+          // Frame access can throw during navigation. Keep scanning the other roots.
+          try {
+            const doc = host.contentDocument;
+            if (doc) { scan(doc); }
+          } catch (error) {
+            if (error.name !== "SecurityError") { throw error; }
+          }
+        }
+      }
     };
     scan(document);
-    for (const f of document.querySelectorAll("iframe")) { try { if (f.contentDocument) { scan(f.contentDocument); } } catch (e) {} }
     const out = { hasSecret: filled.length > 0, targetContainsSecret: false, visibleNonPassword: false };
     for (const el of filled) {
       const isPassword = (el.getAttribute("type") || "").toLowerCase() === "password";
@@ -1114,7 +1234,7 @@
     value: Object.freeze({
       version: 1,
       refFor, resolve, rectOf, inViewport, accessibleName, implicitRole, isSecretField,
-      deepActiveElement, deepQuery, snapshot, readText, checkAny, elementAtPoint, clip,
+      deepActiveElement, deepQuery, snapshot, find, extract, readText, checkAny, elementAtPoint, clip,
       prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, takeReresolved, beginAction, finishAction, fieldValue, frameState, describe,
       secretTargetInfo, fillSecret, secretGuard,
     }),

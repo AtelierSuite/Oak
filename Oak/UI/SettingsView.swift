@@ -1,7 +1,7 @@
 import SwiftUI
 import WebKit
 
-/// Settings (#14): model, Claude, agent, privacy, about.
+/// Settings (#14): model, API credentials, agent, privacy, about.
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
 
@@ -9,8 +9,8 @@ struct SettingsView: View {
         @Bindable var settings = app.settings
         Form {
             ModelSection()
-            if settings.primaryModel == .claude {
-                ClaudeSection()
+            if settings.primaryModel != .applePrivateCloud {
+                APISection(openAI: settings.primaryModel == .openAI).id(settings.primaryModel)
             }
             Section("Agent") {
                 Stepper("Max steps: \(settings.maxSteps)", value: $settings.maxSteps, in: 5...200, step: 5)
@@ -66,13 +66,15 @@ private struct ModelSection: View {
         .task(id: app.settings.secretsVersion) {
             availability = [
                 .applePrivateCloud: AppleProvider.availability(),
+                .openAI: app.settings.openAIProvider != nil ? .available : .unavailable(reason: String(localized: "Add an API key below.")),
                 .claude: app.settings.hasClaudeAPIKey ? .available : .unavailable(reason: String(localized: "Add an API key below.")),
             ]
         }
     }
 }
 
-private struct ClaudeSection: View {
+private struct APISection: View {
+    let openAI: Bool
     @Environment(AppModel.self) private var app
     @State private var keyInput = ""
     @State private var testResult: String?
@@ -81,19 +83,23 @@ private struct ClaudeSection: View {
 
     var body: some View {
         @Bindable var settings = app.settings
+        let model = openAI ? $settings.openAIModel : $settings.claudeModel
+        let maskedKey = openAI ? SettingsStore.mask(settings.openAIAPIKey) : settings.maskedAPIKey
         Section {
-            TextField("Endpoint", text: $settings.claudeEndpoint)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                .keyboardType(.URL)
-                #endif
-            if let error = SettingsStore.validateEndpoint(settings.claudeEndpoint) {
-                Text(error).font(.footnote).foregroundStyle(.red)
+            if !openAI {
+                TextField("Endpoint", text: $settings.claudeEndpoint)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+                    #endif
+                if let error = SettingsStore.validateEndpoint(settings.claudeEndpoint) {
+                    Text(error).font(.footnote).foregroundStyle(.red)
+                }
             }
-            if let masked = settings.maskedAPIKey {
+            if let masked = maskedKey {
                 LabeledContent("API key", value: masked)
-                Button("Remove API key", role: .destructive) { settings.setClaudeAPIKey(nil) }
+                Button("Remove API key", role: .destructive) { setKey(nil) }
             } else {
                 SecureField("API key", text: $keyInput)
                     .textContentType(.password)
@@ -102,13 +108,13 @@ private struct ClaudeSection: View {
                 Button("Save API key", action: saveKey).disabled(keyInput.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             HStack {
-                TextField("Model", text: $settings.claudeModel)
+                TextField("Model", text: model)
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
                 Menu {
-                    ForEach(ClaudeConfig.suggestedModels, id: \.self) { m in Button(m) { settings.claudeModel = m } }
+                    ForEach(openAI ? OpenAIProvider.suggestions : ClaudeConfig.suggestedModels, id: \.self) { m in Button(m) { model.wrappedValue = m } }
                 } label: { Image(systemName: "chevron.up.chevron.down") }
                 .accessibilityLabel("Suggested models")
             }
@@ -117,29 +123,40 @@ private struct ClaudeSection: View {
             } label: {
                 HStack { Text("Test connection"); if testing { Spacer(); ProgressView().controlSize(.small) } }
             }
-            .disabled(testing || !settings.hasClaudeAPIKey || SettingsStore.validateEndpoint(settings.claudeEndpoint) != nil)
+            .disabled(testing || maskedKey == nil || (!openAI && SettingsStore.validateEndpoint(settings.claudeEndpoint) != nil))
             if let testResult {
                 Text(testResult).font(.footnote).foregroundStyle(testSucceeded ? .green : .red)
                     .textSelection(.enabled)
             }
         } header: {
-            Text("Claude")
+            Text(openAI ? "OpenAI" : "Claude")
         } footer: {
             Text("The API key is stored in the Keychain on this device only.")
         }
     }
 
+    private func setKey(_ key: String?) {
+        if openAI { app.settings.setOpenAIAPIKey(key) } else { app.settings.setClaudeAPIKey(key) }
+        testResult = nil
+    }
+
     private func saveKey() {
         let key = keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
-        app.settings.setClaudeAPIKey(key)
+        setKey(key)
         keyInput = ""
     }
 
     private func test() async {
         testing = true
         defer { testing = false }
-        let error = await ClaudeProvider(config: app.settings.claudeConfig).testConnection()
+        let error: String?
+        if openAI {
+            guard let provider = app.settings.openAIProvider else { return }
+            error = await provider.testConnection()
+        } else {
+            error = await ClaudeProvider(config: app.settings.claudeConfig).testConnection()
+        }
         testSucceeded = error == nil
         testResult = error ?? String(localized: "Connected.")
     }
@@ -174,8 +191,8 @@ private struct PrivacySection: View {
         } footer: {
             Text("""
             With Private Cloud Compute, tasks run on Apple's Private Cloud Compute servers. \
-            With Claude, your prompt, page snapshots, page text and screenshots for the task are sent to the Claude \
-            endpoint above. Passwords and codes you enter in Oak's secure form are never sent to any model. \
+            With Claude or OpenAI, your prompt, page snapshots, page text and screenshots are sent to the selected \
+            provider's API. Passwords and codes you enter in Oak's secure form are never sent to any model. \
             Cookies and site data are never sent.
             """)
         }

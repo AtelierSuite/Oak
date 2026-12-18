@@ -12,7 +12,7 @@ import AppKit
 /// A compact, model-friendly view of the page.
 struct PageSnapshot: Sendable {
     enum Mode: String, Sendable, CaseIterable {
-        /// Viewport only, ~1.5k tokens. For the Apple on-device model.
+        /// Viewport only, ~1.5k tokens. The default for Private Cloud Compute.
         case compact
         /// The whole page, ~8k tokens.
         case full
@@ -60,7 +60,25 @@ final class PageObserver {
 
     // MARK: Snapshot
 
-    func snapshot(mode: PageSnapshot.Mode = .compact, maxChars: Int? = nil) async throws -> PageSnapshot {
+    func find(filters: [String: JSONValue], limit: Int) async throws -> String {
+        if engine.pendingDialog != nil { throw JSBridgeError.dialogOpened }
+        let result = try await engine.bridge.callHelper("find", [.object(filters), .number(Double(limit))])
+        var lines = result["lines"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        var seen: Set<String> = []
+        for frame in engine.isolatedFrames {
+            guard lines.count < limit else { break }
+            try Task.checkCancellation()
+            let args: [JSONValue] = [.object(filters), .number(Double(limit - lines.count))]
+            guard let frameResult = try? await engine.bridge.callHelper("find", args, frame: frame.id, timeout: 5),
+                  let key = frameResult["frameKey"]?.stringValue, key == frame.key, seen.insert(key).inserted else { continue }
+            for line in frameResult["lines"]?.arrayValue?.compactMap(\.stringValue) ?? [] {
+                lines.append("[f\(frame.id):" + line.dropFirst())
+            }
+        }
+        return lines.isEmpty ? "No matching controls or headings." : lines.joined(separator: "\n")
+    }
+
+    func snapshot(mode: PageSnapshot.Mode = .compact, maxChars: Int? = nil, textOnly: Bool = false) async throws -> PageSnapshot {
         if let dialog = engine.pendingDialog {
             // A modal JS dialog blocks the page's scripts; report it without touching the page.
             let text = """
@@ -70,7 +88,7 @@ final class PageObserver {
                 """
             return PageSnapshot(text: text, elements: [], url: engine.url?.absoluteString ?? "", title: engine.title)
         }
-        var options: [String: JSONValue] = ["mode": .string(mode.rawValue)]
+        var options: [String: JSONValue] = ["mode": .string(mode.rawValue), "textOnly": .bool(textOnly)]
         if let maxChars { options["maxChars"] = .number(Double(maxChars)) }
         let result = try await engine.bridge.callHelper("snapshot", [.object(options)])
         var text = result["text"]?.stringValue ?? ""

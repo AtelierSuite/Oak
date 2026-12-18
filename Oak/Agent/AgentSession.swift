@@ -212,7 +212,7 @@ final class AgentSession {
         let provider: any AgentModelProvider
         if let resolver = app.providerResolver {
             guard let p = await resolver() else {
-                return finish(error: "No model is available. Choose Private Cloud Compute or Claude in Settings.")
+                return finish(error: "No model is available. Choose Private Cloud Compute, Claude or OpenAI in Settings.")
             }
             provider = p
         } else {
@@ -233,7 +233,7 @@ final class AgentSession {
         // Give the model the currently open page right away so it doesn't spend turn 1 on snapshot.
         if !isContinuingTask, let url = app.browser.url, url != BrowserEngine.welcomeURL {
             let mode: PageSnapshot.Mode = provider.capabilities.prefersCompactSnapshots ? .compact : .full
-            if let snap = try? await app.browser.observer.snapshot(mode: mode) {
+            if let snap = try? await app.browser.observer.snapshot(mode: mode, textOnly: true) {
                 conversation.append(AgentMessage(role: .user, content: [
                     .text(Self.initialPagePrefix + pageContent(snap.text, source: snap.url)),
                 ]))
@@ -572,8 +572,10 @@ final class AgentSession {
         case "list_tabs": String(localized: "Checking open tabs…")
         case "switch_tab": String(localized: "Switching to tab \(call.input.string("tab") ?? "")…")
         case "close_tab": String(localized: "Closing tab…")
+        case "find": String(localized: "Finding elements…")
         case "snapshot": String(localized: "Looking at the page…")
         case "screenshot": String(localized: "Taking a screenshot…")
+        case "extract": String(localized: "Collecting rows…")
         case "read_text": String(localized: "Reading…")
         case "click": String(localized: "Clicking…")
         case "type": call.input.bool("submit") == true ? String(localized: "Typing and submitting…") : String(localized: "Typing…")

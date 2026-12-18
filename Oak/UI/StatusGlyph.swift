@@ -11,11 +11,11 @@ struct StatusGlyph: View {
         ZStack(alignment: .bottomTrailing) {
             glyph
             if let provider, phase != .idle {
-                Text(verbatim: provider.isApple ? "A" : "C")
+                Text(verbatim: String(provider.description.prefix(1)))
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(2)
-                    .background(provider.isApple ? Color.gray : Color.orange, in: .circle)
+                    .background(provider.isApple ? Color.gray : (provider == .openAI ? Color.green : Color.orange), in: .circle)
                     .offset(x: 4, y: 4)
                     .accessibilityHidden(true)
             }

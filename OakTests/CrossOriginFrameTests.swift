@@ -33,6 +33,25 @@ struct CrossOriginFrameTests {
         #expect(snap.text.contains("[\(holder.ref)] textbox \"Cardholder\""))
     }
 
+    @Test func findAndExtractInIsolatedFrame() async throws {
+        let engine = try await load()
+        let id = try #require(engine.isolatedFrames.first?.id)
+        _ = try await engine.bridge.evaluate("""
+            const list = document.createElement("ul");
+            list.setAttribute("aria-label", "Plans");
+            list.innerHTML = "<li>Monthly</li><li>Yearly</li>";
+            document.body.appendChild(list);
+            return true;
+            """, frame: id)
+        let found = try await engine.observer.find(filters: ["role": "list", "name": "Plans"], limit: 1)
+        let ref = try #require(MockProvider.ref(in: found, role: "list", name: "Plans"))
+        #expect(ref.hasPrefix("f\(id):"))
+        let app = AppModel(browser: engine)
+        let call = ToolCall(id: "plans", name: "extract", input: ["kind": "list", "ref": .string(ref)])
+        let result = await app.session.registry.run(call, app: app)
+        #expect(!result.isError && result.joinedText.contains("Monthly") && result.joinedText.contains("Yearly"))
+    }
+
     @Test func typeSelectAndClickInsideTheFrame() async throws {
         let engine = try await load()
         let snap = try await engine.observer.snapshot(mode: .full)
