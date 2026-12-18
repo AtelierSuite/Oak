@@ -147,11 +147,18 @@ struct BrowserEngineTests {
         _ = try? await engine.bridge.evaluate("setTimeout(() => { window.answer = confirm('Delete everything?'); }, 0); return 1;")
         for _ in 0..<50 where engine.pendingDialog == nil { try await Task.sleep(for: .milliseconds(50)) }
         let dialog = try #require(engine.pendingDialog)
-        let result = await app.session.registry.run(ToolCall(id: "pending", name: "extract", input: ["kind": "links"]), app: app)
-        #expect(result.isError && result.joinedText.contains("dialog tool"))
-        let find = await app.session.registry.run(ToolCall(id: "find", name: "find", input: ["role": "button"]), app: app)
-        #expect(find.isError && find.joinedText.contains("dialog tool"))
-        #expect(!find.joinedText.contains("<page_content"))
+        app.arbiter.beginTask()
+        defer { app.arbiter.endTask() }
+        let calls: [(String, JSONValue)] = [
+            ("eval_js", ["script": "return document.title;"]),
+            ("read_text", [:]), ("screenshot", [:]), ("extract", ["kind": "links"]),
+            ("find", ["role": "button"])
+        ]
+        for (name, input) in calls {
+            let result = await app.session.registry.run(ToolCall(id: name, name: name, input: input), app: app)
+            #expect(result.isError && result.joinedText.contains("dialog tool"), "\(name): \(result.joinedText)")
+            #expect(!result.joinedText.contains("<page_content"))
+        }
         #expect(dialog.kind == .confirm)
         #expect(dialog.message == "Delete everything?")
         let snap = try await engine.observer.snapshot(mode: .compact)
@@ -159,6 +166,32 @@ struct BrowserEngineTests {
         try engine.resolveDialog(accept: false, text: nil)
         let answer = try await engine.bridge.evaluate("return window.answer;")
         #expect(answer == false)
+    }
+
+    @Test func secretGateReportsMissingFrame() async throws {
+        let app = AppModel(browser: try await TestBrowser.load("grid"))
+        for name in ["read_text", "extract"] {
+            var input: [String: JSONValue] = ["ref": "f999:e1"]
+            if name == "extract" { input["kind"] = "links" }
+            let call = ToolCall(id: name, name: name, input: .object(input))
+            let result = await app.session.registry.run(call, app: app)
+            #expect(result.isError)
+            #expect(result.joinedText == JSBridgeError.frameGone(999).localizedDescription)
+        }
+    }
+
+    @Test func secretGateHidesUnexpectedScriptErrors() async throws {
+        let engine = try await TestBrowser.load("grid")
+        let app = AppModel(browser: engine)
+        _ = try await engine.bridge.evaluate("""
+            document.querySelectorAll = () => { throw new Error('sensitive fixture text'); };
+            return true;
+            """)
+        let call = ToolCall(id: "read", name: "read_text", input: [:])
+        let result = await app.session.registry.run(call, app: app)
+        #expect(result.isError)
+        #expect(result.joinedText.contains("could not check the page"))
+        #expect(!result.joinedText.contains("sensitive fixture text"))
     }
 
     @Test func normalizesURLs() {
