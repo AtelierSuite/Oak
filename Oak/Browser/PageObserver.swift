@@ -145,6 +145,21 @@ final class PageObserver {
         return (text, truncated)
     }
 
+    func selectedText(maxChars: Int = 2000) async -> String? {
+        guard engine.pendingDialog == nil else { return nil }
+        if let result = try? await engine.bridge.callHelper("selectedText", [.number(Double(maxChars))], timeout: 3),
+           let text = result["text"]?.stringValue, !text.isEmpty {
+            return result["truncated"]?.boolValue == true ? text + "…" : text
+        }
+        for frame in engine.isolatedFrames {
+            if let result = try? await engine.bridge.callHelper("selectedText", [.number(Double(maxChars))], frame: frame.id, timeout: 3),
+               let text = result["text"]?.stringValue, !text.isEmpty {
+                return result["truncated"]?.boolValue == true ? text + "…" : text
+            }
+        }
+        return nil
+    }
+
     // MARK: Hit testing
 
     /// The element at a point in viewport CSS px.

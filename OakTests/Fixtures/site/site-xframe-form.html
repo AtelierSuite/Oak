@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Payment Form</title></head>
+<body>
+<form id="f">
+  <label>Cardholder <input id="holder"></label>
+  <label>Plan <select id="plan"><option value="m">Monthly</option><option value="y">Yearly</option></select></label>
+  <button id="go">Continue</button>
+</form>
+<p id="note">Secure payment form</p>
+<script>
+document.getElementById("f").onsubmit = (e) => {
+  e.preventDefault();
+  const holder = document.getElementById("holder").value;
+  const plan = document.getElementById("plan").selectedOptions[0].text;
+  document.getElementById("note").textContent = "Confirmed for " + holder;
+  parent.postMessage({ paid: holder, plan }, "*");
+};
+</script>
+</body>
+</html>

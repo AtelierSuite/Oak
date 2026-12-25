@@ -60,7 +60,14 @@ struct AgentTopBar: View {
     private var showsTakeOver: Bool { isWorking && app.arbiter.state == .agent }
 
     private var hasContent: Bool {
-        isWorking || !app.session.statusText.isEmpty || !app.session.transcript.isEmpty
+        isWorking || !app.session.statusText.isEmpty || !app.session.transcript.isEmpty || !app.session.plan.isEmpty
+    }
+
+    private var planProgressText: String? {
+        let items = app.session.plan
+        guard !items.isEmpty else { return nil }
+        let done = items.filter { $0.status == .completed }.count
+        return "\(done)/\(items.count)"
     }
 
     private var title: String {
@@ -74,6 +81,12 @@ struct AgentTopBar: View {
             header
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
             if isExpanded {
+                if !app.session.plan.isEmpty {
+                    Divider().padding(.horizontal, 14)
+                    PlanChecklistView(items: app.session.plan, isRunning: isWorking)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                }
                 Divider().padding(.horizontal, 14)
                 TranscriptList(maxHeight: maxStepsHeight)
             }
@@ -100,6 +113,15 @@ struct AgentTopBar: View {
                         .truncationMode(.tail)
                         // Swap the words outright; a crossfade ghosts "Show steps" over "Steps".
                         .contentTransition(.identity)
+                    if let progress = planProgressText {
+                        Text(progress)
+                            .font(.caption.monospacedDigit().weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.quaternary, in: .capsule)
+                            .accessibilityIdentifier("planProgress")
+                    }
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -203,5 +225,53 @@ private struct ConfirmationBanner: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("confirmationBanner")
         .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}
+
+struct PlanChecklistView: View {
+    let items: [PlanItem]
+    var isRunning = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(items) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    statusIcon(for: item.status)
+                        .frame(width: 16)
+                    Text(item.text)
+                        .font(.callout)
+                        .fontWeight(item.status == .inProgress ? .medium : .regular)
+                        .foregroundStyle(item.status == .completed ? .secondary : .primary)
+                        .strikethrough(item.status == .completed)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("planChecklist")
+    }
+
+    @ViewBuilder
+    private func statusIcon(for status: PlanItem.Status) -> some View {
+        switch status {
+        case .completed:
+            Image(systemName: "checkmark.circle.fill")
+                .font(.footnote)
+                .foregroundStyle(.green)
+        case .inProgress:
+            if isRunning {
+                Image(systemName: "circle.dotted.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.tint)
+            } else {
+                Image(systemName: "circle.inset.filled")
+                    .font(.footnote)
+                    .foregroundStyle(.tint)
+            }
+        case .pending:
+            Image(systemName: "circle")
+                .font(.footnote)
+                .foregroundStyle(.tertiary)
+        }
     }
 }

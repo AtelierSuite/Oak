@@ -26,6 +26,14 @@ enum Fixtures {
         return html
     }
 
+    static func text(_ name: String, ext: String) throws -> String {
+        let bundle = Bundle(for: FixtureBundleToken.self)
+        guard let url = bundle.url(forResource: name, withExtension: ext) else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: "\(name).\(ext)"])
+        }
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
     static let baseURL = URL(string: "https://fixture.test/")!
 }
 

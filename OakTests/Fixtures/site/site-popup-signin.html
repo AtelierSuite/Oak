@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Account Sign In</title></head>
+<body>
+<h1>Oak Shop Account</h1>
+<button id="signin">Sign in with OakID</button>
+<p id="status">Signed out</p>
+<script>
+window.popupUser = null;
+window.addEventListener("message", (e) => {
+  if (e.data && e.data.signedIn) {
+    window.popupUser = e.data.signedIn;
+    document.getElementById("status").textContent = "Signed in as " + e.data.signedIn;
+  }
+});
+document.getElementById("signin").onclick = () => {
+  window.open("oak-test://site/popup-auth", "oakid", "width=420,height=520");
+};
+</script>
+</body>
+</html>

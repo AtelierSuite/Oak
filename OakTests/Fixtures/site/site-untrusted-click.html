@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Human Check</title></head>
+<body>
+<h1>Security Verification</h1>
+<button id="verify">Verify Human</button>
+<p id="status">Not verified</p>
+<script>
+window.humanConfirmed = false;
+document.getElementById("verify").addEventListener("click", (e) => {
+  if (e.isTrusted) {
+    window.humanConfirmed = true;
+    document.getElementById("status").textContent = "Confirmed";
+  }
+});
+</script>
+</body>
+</html>

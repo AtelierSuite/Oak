@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Embedded Payment</title></head>
+<body>
+<h1>Subscription Checkout</h1>
+<p id="status">Waiting for payment</p>
+<iframe id="pay" src="oak-test://payments/xframe-form" width="320" height="220" title="Payment form"></iframe>
+<script>
+window.paidBy = null;
+window.paidPlan = null;
+window.addEventListener("message", (e) => {
+  if (e.data && e.data.paid) {
+    window.paidBy = e.data.paid;
+    window.paidPlan = e.data.plan;
+    document.getElementById("status").textContent = `Paid by ${e.data.paid} (${e.data.plan})`;
+  }
+});
+</script>
+</body>
+</html>

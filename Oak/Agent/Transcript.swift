@@ -4,8 +4,8 @@ import Observation
 /// One step in the user-visible transcript of a task (#7).
 ///
 /// Never stores secrets: tool inputs and results are redacted before they get here (#11).
-struct TranscriptStep: Identifiable, Equatable, Sendable {
-    enum Kind: Equatable, Sendable {
+nonisolated struct TranscriptStep: Identifiable, Equatable, Hashable, Sendable, Codable {
+    enum Kind: Equatable, Hashable, Sendable, Codable {
         case userPrompt(String)
         case thought(String)
         case toolCall(name: String, input: String, result: String, isError: Bool)
@@ -15,12 +15,13 @@ struct TranscriptStep: Identifiable, Equatable, Sendable {
         case answer(String)
     }
 
-    let id = UUID()
+    let id: UUID
     let date: Date
     var kind: Kind
     var provider: ProviderID?
 
-    init(_ kind: Kind, provider: ProviderID? = nil, date: Date = .now) {
+    init(_ kind: Kind, provider: ProviderID? = nil, date: Date = .now, id: UUID = UUID()) {
+        self.id = id
         self.kind = kind
         self.provider = provider
         self.date = date

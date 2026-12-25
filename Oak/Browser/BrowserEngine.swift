@@ -92,6 +92,7 @@ final class BrowserEngine: NSObject {
     static let maxTabs = 8
     /// Called when the active tab changes (tests host the active web view with it).
     @ObservationIgnored var onActiveTabChange: ((OakWebView) -> Void)?
+    @ObservationIgnored var onAskAboutSelection: (() -> Void)?
     @ObservationIgnored weak var tabObserver: (any BrowserTabObserver)?
     @ObservationIgnored private let configuration: WKWebViewConfiguration
     @ObservationIgnored private var tabIDs: [ObjectIdentifier: Int] = [:]
@@ -215,6 +216,7 @@ final class BrowserEngine: NSObject {
         tab.navigationDelegate = self
         tab.uiDelegate = self
         tab.isUserInputLocked = isUserInputLocked
+        tab.onAskAboutSelection = { [weak self] in self?.onAskAboutSelection?() }
         let key = ObjectIdentifier(tab)
         tabIDs[key] = nextTabID
         nextTabID += 1

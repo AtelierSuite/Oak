@@ -6,6 +6,7 @@ struct AnswerCard: View {
     let canFollowUp: Bool
     let onFollowUp: () -> Void
     let onShowSteps: () -> Void
+    var onSaveAsSkill: (() -> Void)?
     let onDismiss: () -> Void
     @State private var copied = false
 
@@ -57,6 +58,12 @@ struct AnswerCard: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("showSteps")
+                if let onSaveAsSkill {
+                    Button("Save as skill", action: onSaveAsSkill)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("saveAsSkill")
+                }
                 Spacer()
             }
         }

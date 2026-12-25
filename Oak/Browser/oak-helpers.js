@@ -1230,11 +1230,50 @@
     try { window.webkit.messageHandlers.oakFrame.postMessage({ key: frameKey, url: location.href }); } catch (e) {}
   }
 
+  function selectedTextIn(win) {
+    try {
+      const doc = win.document;
+      const active = deepActiveElement(doc);
+      if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) {
+        if (isSecretField(active) || active.hasAttribute("data-oak-secret")) { return ""; }
+        const start = active.selectionStart, end = active.selectionEnd;
+        if (typeof start === "number" && typeof end === "number" && end > start) {
+          return String(active.value || "").slice(start, end);
+        }
+      }
+      const sel = win.getSelection ? win.getSelection() : null;
+      if (sel && !sel.isCollapsed) {
+        const anchor = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+        if (anchor && anchor.closest && anchor.closest("[data-oak-secret], input[type=password]")) { return ""; }
+        const text = sel.toString();
+        if (text && text.trim()) { return text; }
+      }
+      const frames = doc.querySelectorAll("iframe, frame");
+      for (const f of frames) {
+        try {
+          if (f.contentWindow) {
+            const inner = selectedTextIn(f.contentWindow);
+            if (inner && inner.trim()) { return inner; }
+          }
+        } catch (e) {}
+      }
+    } catch (e) {}
+    return "";
+  }
+
+  function selectedText(maxChars) {
+    const limit = maxChars || 2000;
+    const raw = selectedTextIn(window).replace(/\r\n/g, "\n").trim();
+    if (!raw) { return { text: "", truncated: false }; }
+    const truncated = raw.length > limit;
+    return { text: truncated ? raw.slice(0, limit) : raw, truncated };
+  }
+
   Object.defineProperty(window, "__oak", {
     value: Object.freeze({
       version: 1,
       refFor, resolve, rectOf, inViewport, accessibleName, implicitRole, isSecretField,
-      deepActiveElement, deepQuery, snapshot, find, extract, readText, checkAny, elementAtPoint, clip,
+      deepActiveElement, deepQuery, snapshot, find, extract, readText, selectedText, checkAny, elementAtPoint, clip,
       prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, takeReresolved, beginAction, finishAction, fieldValue, frameState, describe,
       secretTargetInfo, fillSecret, secretGuard,
     }),

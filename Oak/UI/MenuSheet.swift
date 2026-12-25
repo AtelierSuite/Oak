@@ -2,11 +2,11 @@ import SwiftUI
 
 /// The sheets opened from the tab overview.
 enum MenuSheet: String, Identifiable {
-    case skills, settings
+    case history, skills, settings
     var id: String { rawValue }
 }
 
-/// Skills or Settings, presented at the large detent only.
+/// History, Skills or Settings, presented at the large detent only.
 struct MenuSheetContent: View {
     @Environment(\.dismiss) private var dismiss
     let sheet: MenuSheet
@@ -15,6 +15,7 @@ struct MenuSheetContent: View {
         NavigationStack {
             Group {
                 switch sheet {
+                case .history: HistorySheet()
                 case .skills: SkillsSheet()
                 case .settings: SettingsView()
                 }
