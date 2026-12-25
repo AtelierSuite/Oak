@@ -82,9 +82,9 @@ nonisolated final class AppleProvider: ToolExecutingProvider {
                     let instructions = system.replacingOccurrences(of: ClaudeRequestBuilder.systemSectionBreak, with: "\n\n")
                     let fixed = Self.fixedTokens(instructions: instructions, tools: tools)
                     let compactor = AppleContextCompactor(contextTokens: contextTokens, fixedTokens: fixed)
-                    let (taskText, history) = AppleCompaction.history(from: conversation)
+                    let (taskText, history, scratchpad) = AppleCompaction.extract(from: conversation)
                     try await AppleCompaction.run(
-                        task: taskText, history: history, compactor: compactor, executor: executor,
+                        task: taskText, history: history, scratchpad: scratchpad, compactor: compactor, executor: executor,
                         isContextOverflow: { Self.map($0) as? ProviderError == .contextOverflow },
                         onCompact: { _ in
                             continuation.yield(.notice(String(localized: "Compacted the task history to fit Private Cloud Compute's context window.")))

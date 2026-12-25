@@ -46,11 +46,19 @@ final class AgentSession {
     private(set) var statusText: String = ""
     /// The final answer of the last task, shown in a card above the bottom bar.
     var finalAnswer: String?
+    private(set) var lastRecord: TaskRecord?
     let transcript = Transcript()
     private(set) var activeProvider: ProviderID?
     private(set) var activeCapabilities: ProviderCapabilities?
     private(set) var usage = TokenUsage()
     private(set) var stepCount = 0
+    private(set) var toolErrorCount = 0
+    private(set) var noEffectActionCount = 0
+    private(set) var escalationCount = 0
+    private(set) var plan: [PlanItem] = []
+    private(set) var notes: [String] = []
+    @ObservationIgnored private var taskMemory = TaskMemory()
+    @ObservationIgnored private var taskStartedAt: Date?
 
     /// The question or confirmation the UI should show (ask_user / confirm_action).
     private(set) var pendingQuestion: UserQuestion?
@@ -82,6 +90,8 @@ final class AgentSession {
     @ObservationIgnored private var warnedBudget = false
     @ObservationIgnored private var isContinuingTask = false
     @ObservationIgnored private var currentTaskPrompt: String?
+    @ObservationIgnored private var userDisplayPrompt: String?
+    @ObservationIgnored private var pendingSelectedText: String?
     /// Set when the user steers an internal-loop provider, so it stops at the next tool call
     /// and the message can be added to the conversation.
     @ObservationIgnored private var steerRequested = false
@@ -96,7 +106,7 @@ final class AgentSession {
     }
 
     init(registry: ToolRegistry? = nil) {
-        self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all() + [HandoffTools.requestUserAction, SecretTools.requestSecret, SkillTools.loadSkill])
+        self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all() + TaskMemoryTools.all() + [HandoffTools.requestUserAction, SecretTools.requestSecret, SkillTools.loadSkill])
     }
 
     // MARK: Lifecycle
@@ -106,7 +116,7 @@ final class AgentSession {
 
     /// Starts a task on the selected model. `continuing` keeps the last task's conversation and
     /// transcript, for a follow-up prompt.
-    func start(prompt: String, skill: Skill? = nil, continuing: Bool = false) {
+    func start(prompt: String, skill: Skill? = nil, continuing: Bool = false, selectedText: String? = nil) {
         let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty, !isRunning else { return }
         activeSkill = skill
@@ -115,18 +125,33 @@ final class AgentSession {
         let continuing = continuing && skill == nil && !conversation.messages.isEmpty
         isContinuingTask = continuing
         currentTaskPrompt = prompt
+        pendingSelectedText = selectedText?.trimmingCharacters(in: .whitespacesAndNewlines)
         stagedResultPage = nil
-        if !continuing { transcript.clear() }
+        if !continuing {
+            transcript.clear()
+            lastRecord = nil
+        }
         pendingSteering = []
         steerRequested = false
-        transcript.append(.userPrompt(skill.map { "/\($0.name)" + (prompt.contains("Arguments: ") ? " " + (prompt.components(separatedBy: "Arguments: ").last ?? "") : "") } ?? prompt))
+        let displayPrompt = skill.map { "/\($0.name)" + (prompt.contains("Arguments: ") ? " " + (prompt.components(separatedBy: "Arguments: ").last ?? "") : "") } ?? prompt
+        if !continuing || userDisplayPrompt == nil { userDisplayPrompt = displayPrompt }
+        transcript.append(.userPrompt(displayPrompt))
         finalAnswer = nil
         usage = TokenUsage()
         stepCount = 0
+        toolErrorCount = 0
+        noEffectActionCount = 0
+        escalationCount = 0
         lastApprovedConfirmationStep = nil
         if !continuing {
             toolNames = [:]
             conversation = AgentConversation()
+            taskMemory.clear()
+            plan = []
+            notes = []
+            taskStartedAt = .now
+        } else if taskStartedAt == nil {
+            taskStartedAt = .now
         }
         conversation.appendUser(prompt)
         phase = .working
@@ -230,14 +255,32 @@ final class AgentSession {
         }
         conversationProvider = provider.id
         activate(provider)
-        // Give the model the currently open page right away so it doesn't spend turn 1 on snapshot.
         if !isContinuingTask, let url = app.browser.url, url != BrowserEngine.welcomeURL {
+            let selection: String?
+            if let explicit = pendingSelectedText, !explicit.isEmpty {
+                selection = explicit
+            } else {
+                selection = await app.browser.observer.selectedText(maxChars: Self.pageContextMaxSelectionChars)
+            }
+            pendingSelectedText = nil
+            let contextBlock = Self.pageContextBlock(
+                url: url.absoluteString,
+                title: app.browser.title,
+                selectedText: selection,
+                redactor: redactor
+            )
+            if let firstIndex = conversation.messages.firstIndex(where: { $0.role == .user }),
+               case .text(let original)? = conversation.messages[firstIndex].content.first {
+                conversation.messages[firstIndex].content[0] = .text(contextBlock + "\n\n" + original)
+            }
             let mode: PageSnapshot.Mode = provider.capabilities.prefersCompactSnapshots ? .compact : .full
             if let snap = try? await app.browser.observer.snapshot(mode: mode, textOnly: true) {
                 conversation.append(AgentMessage(role: .user, content: [
                     .text(Self.initialPagePrefix + pageContent(snap.text, source: snap.url)),
                 ]))
             }
+        } else {
+            pendingSelectedText = nil
         }
         let started = ContinuousClock.now
 
@@ -340,7 +383,7 @@ final class AgentSession {
         var blocks: [ContentBlock] = []
         var stop: StopReason = .endTurn
         let system = app?.systemPrompt ?? SystemPrompt.text
-        for try await event in provider.respond(to: redactor.redact(conversation), tools: tools, system: system, executor: executor) {
+        for try await event in provider.respond(to: requestConversation(), tools: tools, system: system, executor: executor) {
             try Task.checkCancellation()
             switch event {
             case .textDelta(let d):
@@ -381,7 +424,7 @@ final class AgentSession {
         var stop: StopReason = .endTurn
         var thinking = ""
         let system = app?.systemPrompt ?? SystemPrompt.text
-        for try await event in provider.respond(to: redactor.redact(conversation), tools: tools, system: system) {
+        for try await event in provider.respond(to: requestConversation(), tools: tools, system: system) {
             try Task.checkCancellation()
             switch event {
             case .textDelta(let d):
@@ -472,10 +515,36 @@ final class AgentSession {
     }
 
     private func endStep(_ row: Int, _ result: ToolResult) {
+        if result.isError { toolErrorCount += 1 }
+        if result.noEffect { noEffectActionCount += 1 }
         let hasImage = result.content.contains { if case .image = $0 { true } else { false } }
         let text = (hasImage ? "[image] " : "") + result.joinedText
         let summary = JSBridge.truncate(Self.stripPageWrapper(text).replacingOccurrences(of: "\n", with: " · "), limit: 200)
         transcript.completeToolCall(index: row, result: summary, isError: result.isError)
+    }
+
+    func updatePlan(_ items: [PlanItem]) {
+        taskMemory.updatePlan(items) { Redactor.redactTokens(redactor.redact($0)).0 }
+        plan = taskMemory.plan
+        if let active = plan.first(where: { $0.status == .inProgress }) {
+            statusText = JSBridge.truncate(active.text, limit: 90)
+        }
+    }
+
+    @discardableResult
+    func appendNote(_ text: String) -> Bool {
+        let added = taskMemory.appendNote(text) { Redactor.redactTokens(redactor.redact($0)).0 }
+        notes = taskMemory.notes
+        return added
+    }
+
+    func requestConversation() -> AgentConversation {
+        var prepared = redactor.redact(conversation)
+        if let block = taskMemory.renderedBlock() {
+            let safe = Redactor.redactTokens(redactor.redact(block)).0
+            prepared.append(AgentMessage(role: .system, content: [.text(safe)]))
+        }
+        return prepared
     }
 
     /// One extra turn with tools disabled, asking for a summary of progress (#7 budgets).
@@ -485,7 +554,7 @@ final class AgentSession {
             "The step or time budget for this task is exhausted. Do not call any tools. Summarize what you did, what you found, and what is left for the user to do.")]))
         do {
             var parts: [String] = []
-            for try await event in provider.respond(to: redactor.redact(conversation), tools: [], system: app?.systemPrompt ?? SystemPrompt.text) {
+            for try await event in provider.respond(to: requestConversation(), tools: [], system: app?.systemPrompt ?? SystemPrompt.text) {
                 if case .textDelta(let d) = event { parts.append(d) }
             }
             let text = parts.joined().trimmingCharacters(in: .whitespacesAndNewlines)
@@ -541,11 +610,46 @@ final class AgentSession {
         let unsent = pendingSteering
         pendingSteering = []
         recordVisitedHosts()
+        // Save before secrets.endTask() clears the Redactor so no secret can reach disk.
+        recordTaskHistory(completed: completed)
         app?.browser.navigationGate = nil
         answerPendingPrompts()
         app?.secrets.endTask()
         app?.arbiter.endTask()
         app?.agentDidEnd(completed: completed, unsentMessages: unsent)
+    }
+
+    private func recordTaskHistory(completed: Bool) {
+        guard let app, let rawPrompt = userDisplayPrompt ?? currentTaskPrompt, !rawPrompt.isEmpty else { return }
+        func clean(_ s: String) -> String { Redactor.redactTokens(redactor.redact(s)).0 }
+        var hosts: [String] = []
+        for h in app.browser.visitedHosts where !h.isEmpty && !hosts.contains(h) {
+            hosts.append(h)
+        }
+        let modelLabel: String?
+        switch activeProvider {
+        case .claude: modelLabel = app.settings.claudeModel
+        case .openAI: modelLabel = app.settings.openAIModel
+        case .apple: modelLabel = ProviderID.apple.description
+        case .mock(let name): modelLabel = name
+        case nil: modelLabel = nil
+        }
+        let record = TaskRecord(
+            prompt: clean(rawPrompt),
+            startedAt: taskStartedAt ?? .now,
+            finishedAt: .now,
+            succeeded: completed,
+            finalAnswer: finalAnswer.map(clean),
+            steps: TaskHistoryStore.sanitizedSteps(transcript.steps, redactor: redactor),
+            plan: plan.map { PlanItem(id: $0.id, text: clean($0.text), status: $0.status) },
+            notes: notes.map(clean),
+            visitedHosts: hosts,
+            provider: activeProvider,
+            modelName: modelLabel,
+            stepCount: stepCount
+        )
+        lastRecord = record
+        app.history.record(record, retention: app.settings.historyRetention)
     }
 
     // MARK: Status text
@@ -557,6 +661,25 @@ final class AgentSession {
     }
 
     nonisolated static let initialPagePrefix = "Current page (already open in the browser):\n"
+    nonisolated static let pageContextPrefix = "Current page context:\n"
+    nonisolated static let pageContextMaxSelectionChars = 2000
+
+    static func pageContextBlock(url: String, title: String, selectedText: String?, redactor: Redactor) -> String {
+        func clean(_ s: String) -> String {
+            Redactor.redactTokens(redactor.redact(s)).0
+        }
+        let safeURL = clean(url)
+        let safeTitle = clean(title.trimmingCharacters(in: .whitespacesAndNewlines))
+        var lines = ["URL: \(safeURL)"]
+        if !safeTitle.isEmpty { lines.append("Title: \(safeTitle)") }
+        if let raw = selectedText?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            let capped = raw.count > pageContextMaxSelectionChars
+                ? String(raw.prefix(pageContextMaxSelectionChars)) + "…"
+                : raw
+            lines.append("Selected text:\n\(clean(capped))")
+        }
+        return pageContextPrefix + pageContent(lines.joined(separator: "\n"), source: safeURL)
+    }
 
     static func progressText(for call: ToolCall) -> String {
         switch call.name {
@@ -594,6 +717,8 @@ final class AgentSession {
         case "wait_for": String(localized: "Waiting for the page…")
         case "dialog": String(localized: "Answering dialog…")
         case "load_skill": String(localized: "Loading skill \(call.input.string("name") ?? "")…")
+        case "update_plan": String(localized: "Updating plan…")
+        case "note": String(localized: "Taking a note…")
         case "present_result_page": String(localized: "Preparing result page…")
         case "request_user_action", "request_secret": String(localized: "Waiting for you…")
         case "confirm_action", "ask_user": String(localized: "Waiting for your answer…")
@@ -657,6 +782,7 @@ final class AgentSession {
     /// The phase while a handoff is in progress (#10).
     func setWaitingForUser(_ waiting: Bool) {
         guard isRunning else { return }
+        if waiting, phase != .waitingForUser { escalationCount += 1 }
         phase = waiting ? .waitingForUser : .working
     }
 

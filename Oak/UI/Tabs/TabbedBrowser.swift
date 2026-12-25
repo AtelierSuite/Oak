@@ -88,6 +88,8 @@ private struct BrowserTabOverview: View {
                 .lineLimit(1)
         } topTrailingItem: {
             HStack(spacing: 4) {
+                Button("History", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90") { app.presentedSheet = .history }
+                    .accessibilityIdentifier("historyButton")
                 Button("Skills", systemImage: "puzzlepiece.extension") { app.presentedSheet = .skills }
                     .accessibilityIdentifier("skillsButton")
                 Button("Settings", systemImage: "gearshape") { app.presentedSheet = .settings }
@@ -168,10 +170,12 @@ private struct BrowserTabContent: View {
                 VStack(spacing: 8) {
                     SlashAutocompleteHost(showsSuggestions: !TabbedBrowser.usesWideLayout)
                     if app.session.finalAnswer != nil {
+                        let completedRecord = !app.session.isRunning ? app.session.lastRecord.flatMap { $0.succeeded ? $0 : nil } : nil
                         AnswerCard(markdown: app.session.finalAnswer ?? "",
                                    canFollowUp: !app.session.isRunning && !app.session.conversation.messages.isEmpty,
                                    onFollowUp: { app.beginFollowUp() },
                                    onShowSteps: { stepsExpanded = true },
+                                   onSaveAsSkill: completedRecord.map { record in { app.saveAsSkill(record) } },
                                    onDismiss: { app.session.finalAnswer = nil })
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
@@ -349,6 +353,7 @@ private struct BrowserBottomBar: View {
     private var tabsButton: some View {
         Menu {
             Button("New Tab", systemImage: "plus.square.on.square") { app.openNewTab() }
+            Button("History", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90") { app.presentedSheet = .history }
             Button("Close Tab", systemImage: "xmark", role: .destructive) { app.closeSelectedTab() }
                 .disabled(!app.tabStore.canCloseTabs)
         } label: {

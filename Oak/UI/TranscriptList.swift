@@ -49,7 +49,7 @@ struct TranscriptList: View {
     @ViewBuilder
     private var rowContent: some View {
         ForEach(app.session.transcript.steps) { step in
-            TranscriptRow(step: step)
+            TranscriptStepRow(step: step)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id(step.id)
         }
@@ -74,7 +74,7 @@ struct TranscriptList: View {
     }
 }
 
-private struct TranscriptRow: View {
+struct TranscriptStepRow: View {
     let step: TranscriptStep
 
     var body: some View {

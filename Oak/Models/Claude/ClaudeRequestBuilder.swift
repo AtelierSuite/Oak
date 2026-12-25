@@ -37,7 +37,7 @@ nonisolated enum ClaudeRequestBuilder {
     /// the last one (the skills index, #12) carries a cache breakpoint.
     static let systemSectionBreak = "\u{1E}"
     /// Tools whose results context editing must never clear.
-    static let neverClearTools = ["load_skill"]
+    static let neverClearTools = ["load_skill", "update_plan", "note"]
     /// Anthropic's Messages API allows at most 20 strict tools per request.
     static let maxStrictTools = 20
 

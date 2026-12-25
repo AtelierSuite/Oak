@@ -8,6 +8,7 @@ struct SkillsSheet: View {
     @State private var conflictURL: URL?
     @State private var conflictName = ""
     @State private var toDelete: Skill?
+    @State private var activeDraft: SkillDraft?
 
     var body: some View {
         let store = app.skills
@@ -79,6 +80,18 @@ struct SkillsSheet: View {
                 if let s = toDelete { try? store.delete(s.name) }
                 toDelete = nil
             }
+        }
+        .navigationDestination(item: $activeDraft) { draft in
+            SkillDraftEditorView(draft: draft)
+        }
+        .onAppear {
+            if let draft = app.pendingSkillDraft { activeDraft = draft }
+        }
+        .onChange(of: app.pendingSkillDraft) { _, draft in
+            activeDraft = draft
+        }
+        .onChange(of: activeDraft) { _, draft in
+            if draft == nil, app.pendingSkillDraft != nil { app.pendingSkillDraft = nil }
         }
     }
 
@@ -264,5 +277,99 @@ private struct SkillDetailView: View {
     static func render(_ markdown: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
+    }
+}
+
+private struct SkillDraftEditorView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var description: String
+    @State private var domainsText: String
+    @State private var bodyText: String
+    @State private var saveError: String?
+
+    init(draft: SkillDraft) {
+        _name = State(initialValue: draft.name)
+        _description = State(initialValue: draft.description)
+        _domainsText = State(initialValue: draft.allowedDomains.joined(separator: ", "))
+        _bodyText = State(initialValue: draft.body)
+    }
+
+    private var parsedDomains: [String] {
+        domainsText.split(whereSeparator: { $0 == "," || $0.isNewline })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty }
+    }
+
+    var body: some View {
+        Form {
+            if let saveError {
+                Section {
+                    Label(saveError, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                }
+            }
+            Section("Skill") {
+                TextField("Name", text: $name)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .accessibilityIdentifier("draftSkillName")
+                TextField("Description", text: $description)
+                    .accessibilityIdentifier("draftSkillDescription")
+                TextField("Allowed domains (optional)", text: $domainsText)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .accessibilityIdentifier("draftSkillDomains")
+            }
+            Section("Instructions") {
+                TextEditor(text: $bodyText)
+                    .font(.callout.monospaced())
+                    .frame(minHeight: 220)
+                    .accessibilityIdentifier("draftSkillBody")
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("New Skill")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .navigationBarBackButtonHidden()
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(role: .cancel) {
+                    app.pendingSkillDraft = nil
+                    dismiss()
+                }
+                .accessibilityIdentifier("cancelSkillDraft")
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(role: .confirm) {
+                    save()
+                }
+                .accessibilityIdentifier("saveSkillDraft")
+            }
+        }
+    }
+
+    private func save() {
+        let draft = SkillDraft(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            description: description.trimmingCharacters(in: .whitespacesAndNewlines),
+            allowedDomains: parsedDomains,
+            body: bodyText
+        )
+        let markdown = draft.renderMarkdown()
+        do {
+            try app.skills.install(files: ["SKILL.md": Data(markdown.utf8)], sourceFilename: nil, mode: .failOnConflict)
+            app.pendingSkillDraft = nil
+            dismiss()
+        } catch {
+            saveError = error.localizedDescription
+        }
     }
 }

@@ -4,6 +4,7 @@ import WebKit
 final class OakWebView: WKWebView {
     /// The tab this web view belongs to in the tab UI, once it has one.
     var tabKey: UUID?
+    var onAskAboutSelection: (() -> Void)?
 
     /// When true, user input is blocked (the agent has control). Programmatic JS and the
     /// macOS native input path in `InputDriver` still work.
@@ -75,10 +76,35 @@ final class OakWebView: WKWebView {
             window?.makeFirstResponder(nil)
         }
     }
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        guard !isUserInputLocked, onAskAboutSelection != nil else { return }
+        let hasCopy = menu.items.contains { $0.identifier?.rawValue == "WKMenuItemIdentifierCopy" }
+        guard hasCopy else { return }
+        let item = NSMenuItem(title: String(localized: "Ask Oak about Selection"), action: #selector(askOakAboutSelection(_:)), keyEquivalent: "")
+        item.target = self
+        menu.insertItem(item, at: 0)
+        menu.insertItem(.separator(), at: 1)
+    }
+
+    @objc private func askOakAboutSelection(_ sender: Any?) {
+        onAskAboutSelection?()
+    }
     #else
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if event?.type == .touches { lastUserInput = .now }
         return super.hitTest(point, with: event)
+    }
+
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard !isUserInputLocked, onAskAboutSelection != nil else { return }
+        let action = UIAction(title: String(localized: "Ask Oak"), image: UIImage(systemName: "sparkle")) { [weak self] _ in
+            self?.onAskAboutSelection?()
+        }
+        let menu = UIMenu(title: "", options: .displayInline, children: [action])
+        builder.insertSibling(menu, beforeMenu: .standardEdit)
     }
 
     private func userInputLockChanged() {

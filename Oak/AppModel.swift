@@ -10,6 +10,7 @@ final class AppModel {
     let browser: BrowserEngine
     let arbiter: ControlArbiter
     let skills: SkillStore
+    let history: TaskHistoryStore
     let session: AgentSession
     /// Secure secret entry and fill (#11).
     let secrets: SecretVault
@@ -28,8 +29,9 @@ final class AppModel {
     var promptError: String?
     /// The highlighted autocomplete row (keyboard navigation on Mac).
     var suggestionIndex = 0
-    /// The open Skills or Settings sheet.
+    /// The open Skills, History or Settings sheet.
     var presentedSheet: MenuSheet?
+    var pendingSkillDraft: SkillDraft?
     /// Whether the prompt bar has keyboard focus.
     var promptIsFocused = false {
         didSet { if oldValue, !promptIsFocused { omniboxEditing = false } }
@@ -94,11 +96,13 @@ final class AppModel {
     init(settings: SettingsStore = SettingsStore(),
          browser: BrowserEngine = BrowserEngine(),
          arbiter: ControlArbiter = ControlArbiter(),
-         skills: SkillStore = SkillStore()) {
+         skills: SkillStore = SkillStore(),
+         history: TaskHistoryStore = TaskHistoryStore()) {
         self.settings = settings
         self.browser = browser
         self.arbiter = arbiter
         self.skills = skills
+        self.history = history
         self.session = AgentSession()
         self.router = ModelRouter(settings: settings)
         self.handoff = HandoffCoordinator(browser: browser, arbiter: arbiter)
@@ -107,7 +111,9 @@ final class AppModel {
         session.registry.gates.append(SecretTools.gate(app: self))
         session.registry.gates.append(Guardrails.clickGate(app: self))
         handoff.onWaitingChanged = { [weak session] waiting in session?.setWaitingForUser(waiting) }
+        browser.onAskAboutSelection = { [weak self] in self?.askAboutSelection() }
         arbiter.attach(browser)
+        history.prune(retention: settings.historyRetention)
     }
 
     /// Overrides the router with a fixed provider (tests and fixtures).
@@ -318,5 +324,34 @@ final class AppModel {
         if let prefill { promptText = prefill }
         if TabbedBrowser.usesWideLayout { omniboxEditing = true }
         promptFocusRequest += 1
+    }
+
+    func askAboutSelection() {
+        guard !session.isRunning else { return }
+        Task {
+            guard let text = await browser.observer.selectedText(maxChars: AgentSession.pageContextMaxSelectionChars),
+                  !text.isEmpty else { return }
+            session.start(prompt: String(localized: "Explain the selected text."), selectedText: text)
+        }
+    }
+
+    func rerunTask(_ record: TaskRecord) {
+        guard !session.isRunning else { return }
+        presentedSheet = nil
+        if tabStore.isShowingTabSwitcher { tabStore.hideTabSwitcher() }
+        let command = SlashCommandParser.parse(record.prompt, skillNames: Set(skills.enabledSkills.map(\.name)))
+        switch command {
+        case .skill(let name, let args):
+            runSkill(name, arguments: args)
+        case .plain(let p) where !p.isEmpty:
+            session.start(prompt: p)
+        default:
+            session.start(prompt: record.prompt)
+        }
+    }
+
+    func saveAsSkill(_ record: TaskRecord) {
+        pendingSkillDraft = SkillDraft.from(record: record, existingNames: Set(skills.skills.map(\.name)))
+        presentedSheet = .skills
     }
 }

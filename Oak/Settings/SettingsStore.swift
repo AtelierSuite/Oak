@@ -14,6 +14,33 @@ nonisolated enum PrimaryModel: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
+nonisolated enum TaskHistoryRetention: String, CaseIterable, Sendable, Codable, Identifiable {
+    case off
+    case sevenDays
+    case thirtyDays
+    case forever
+
+    var id: String { rawValue }
+
+    var days: Int? {
+        switch self {
+        case .off: 0
+        case .sevenDays: 7
+        case .thirtyDays: 30
+        case .forever: nil
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .off: String(localized: "Don't save")
+        case .sevenDays: String(localized: "7 days")
+        case .thirtyDays: String(localized: "30 days")
+        case .forever: String(localized: "Forever")
+        }
+    }
+}
+
 /// Non-secret settings, persisted in `UserDefaults` (#14). Secrets go in `KeychainStore`.
 @MainActor
 @Observable
@@ -27,6 +54,7 @@ final class SettingsStore {
     var showThinkingSummaries: Bool { didSet { defaults.set(showThinkingSummaries, forKey: Keys.showThinking) } }
     /// Require confirm_action for sensitive actions. Purchases and payments always require it (#15).
     var requireConfirmation: Bool { didSet { defaults.set(requireConfirmation, forKey: Keys.requireConfirmation) } }
+    var historyRetention: TaskHistoryRetention { didSet { defaults.set(historyRetention.rawValue, forKey: Keys.historyRetention) } }
 
     // Model
     var primaryModel: PrimaryModel { didSet { defaults.set(primaryModel.rawValue, forKey: Keys.primaryModel) } }
@@ -56,6 +84,7 @@ final class SettingsStore {
         static let maxDuration = "agent.maxDurationMinutes"
         static let showThinking = "agent.showThinkingSummaries"
         static let requireConfirmation = "agent.requireConfirmation"
+        static let historyRetention = "privacy.historyRetention"
         static let primaryModel = "model.primary"
         static let openAIModel = "openai.model"
         static let endpoint = "claude.endpoint"
@@ -69,6 +98,7 @@ final class SettingsStore {
         maxDurationMinutes = defaults.object(forKey: Keys.maxDuration) as? Int ?? 10
         showThinkingSummaries = defaults.object(forKey: Keys.showThinking) as? Bool ?? true
         requireConfirmation = defaults.object(forKey: Keys.requireConfirmation) as? Bool ?? true
+        historyRetention = defaults.string(forKey: Keys.historyRetention).flatMap(TaskHistoryRetention.init) ?? .thirtyDays
         primaryModel = defaults.string(forKey: Keys.primaryModel).flatMap(PrimaryModel.init) ?? .applePrivateCloud
         openAIModel = defaults.string(forKey: Keys.openAIModel) ?? OpenAIProvider.defaultModel
         claudeEndpoint = defaults.string(forKey: Keys.endpoint) ?? ClaudeConfig.defaultEndpoint.absoluteString

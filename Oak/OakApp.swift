@@ -29,6 +29,13 @@ struct OakApp: App {
             #if os(macOS)
             CommandGroup(after: .appSettings) {
                 Button("Skills…") { app.presentedSheet = .skills }
+                Button("Task History…") { app.presentedSheet = .history }
+                    .keyboardShortcut("y", modifiers: .command)
+            }
+            #else
+            CommandGroup(after: .toolbar) {
+                Button("Task History…") { app.presentedSheet = .history }
+                    .keyboardShortcut("y", modifiers: .command)
             }
             #endif
             CommandGroup(after: .newItem) {

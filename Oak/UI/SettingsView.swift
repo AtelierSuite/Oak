@@ -165,10 +165,30 @@ private struct APISection: View {
 private struct PrivacySection: View {
     @Environment(AppModel.self) private var app
     @State private var confirmClear = false
+    @State private var confirmClearHistory = false
     @State private var cleared: String?
 
     var body: some View {
+        @Bindable var settings = app.settings
         Section {
+            Picker("Keep task history", selection: $settings.historyRetention) {
+                ForEach(TaskHistoryRetention.allCases) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            .onChange(of: settings.historyRetention) { _, retention in
+                app.history.prune(retention: retention)
+            }
+            .accessibilityIdentifier("historyRetentionPicker")
+            Button("Clear task history", role: .destructive) { confirmClearHistory = true }
+                .disabled(app.history.records.isEmpty)
+                .confirmationDialog("Clear all saved task history?", isPresented: $confirmClearHistory) {
+                    Button("Clear task history", role: .destructive) {
+                        app.history.clearAll()
+                        cleared = String(localized: "Task history cleared.")
+                    }
+                    Button(role: .cancel) {}
+                }
             Button("Clear website data", role: .destructive) { confirmClear = true }
                 .confirmationDialog("Clear cookies, logins and site data?", isPresented: $confirmClear) {
                     Button("Clear website data", role: .destructive) {
@@ -192,7 +212,7 @@ private struct PrivacySection: View {
             Text("""
             With Private Cloud Compute, tasks run on Apple's Private Cloud Compute servers. \
             With Claude or OpenAI, your prompt, page snapshots, page text and screenshots are sent to the selected \
-            provider's API. Passwords and codes you enter in Oak's secure form are never sent to any model. \
+            provider's API. Passwords and codes you enter in Oak's secure form are never sent to any model or saved in history. \
             Cookies and site data are never sent.
             """)
         }
