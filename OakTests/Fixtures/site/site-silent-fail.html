@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Feedback</title></head>
+<body>
+<h1>Send Feedback</h1>
+<form id="f">
+  <label>Message <input id="msg"></label>
+  <button id="submit">Submit Feedback</button>
+</form>
+<script>
+window.submitted = false;
+document.getElementById("f").onsubmit = (e) => {
+  // Silently drops submission with no DOM update or confirmation.
+  e.preventDefault();
+};
+</script>
+</body>
+</html>

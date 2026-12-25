@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Checklist</title></head>
+<body>
+<h1>Packing List</h1>
+<ul id="list"></ul>
+<script>
+const items = [
+  { title: "Buy milk", done: false },
+  { title: "Pack bag", done: false },
+  { title: "Water plants", done: false },
+];
+window.doneItems = [];
+function render() {
+  const ul = document.getElementById("list");
+  ul.innerHTML = items.map((item, i) =>
+    `<li><span>${item.title}${item.done ? " (done)" : ""}</span> <button data-i="${i}">Complete</button></li>`
+  ).join("");
+  for (const btn of ul.querySelectorAll("button")) {
+    btn.onclick = () => {
+      const idx = Number(btn.dataset.i);
+      items[idx].done = true;
+      window.doneItems = items.filter(x => x.done).map(x => x.title);
+      render();
+    };
+  }
+}
+render();
+</script>
+</body>
+</html>

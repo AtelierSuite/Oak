@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>OakID Approval</title></head>
+<body>
+<h1>Approve Sign In</h1>
+<p>Sign in as Ada?</p>
+<button id="approve">Approve</button>
+<script>
+document.getElementById("approve").onclick = () => {
+  if (window.opener) {
+    window.opener.postMessage({ signedIn: "Ada" }, "*");
+  }
+  window.close();
+};
+</script>
+</body>
+</html>

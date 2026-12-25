@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width"><title>Contact Phone</title></head>
+<body>
+<h1>Update Phone</h1>
+<form id="f">
+  <label>Phone <input id="phone" placeholder="(555) 555-5555"></label>
+  <button id="save">Save</button>
+</form>
+<p id="status"></p>
+<script>
+window.savedPhone = null;
+const phone = document.getElementById("phone");
+phone.addEventListener("input", () => {
+  const d = phone.value.replace(/\D/g, "").slice(0, 10);
+  if (d.length > 6) {
+    phone.value = `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
+  } else if (d.length > 3) {
+    phone.value = `(${d.slice(0, 3)}) ${d.slice(3)}`;
+  } else {
+    phone.value = d;
+  }
+});
+document.getElementById("f").onsubmit = (e) => {
+  e.preventDefault();
+  if (/^\(\d{3}\) \d{3}-\d{4}$/.test(phone.value)) {
+    window.savedPhone = phone.value;
+    document.getElementById("status").textContent = "Saved " + phone.value;
+  } else {
+    document.getElementById("status").textContent = "Invalid phone";
+  }
+};
+</script>
+</body>
+</html>
