@@ -47,6 +47,29 @@ struct ResultPageTests {
         #expect(html.contains("<blockquote>"))
     }
 
+    @Test func orderedListsKeepTheirNumbers() {
+        #expect(ResultPageRenderer.markdownToHTML("1. First\n\n2. Second\n\n3. Third")
+                == "<ol>\n<li>First</li>\n<li>Second</li>\n<li>Third</li>\n</ol>")
+        #expect(ResultPageRenderer.markdownToHTML("1. Hotel A\n   - $120\n   - Pool\n2. Hotel B\n   - $90\n\nDone")
+                == "<ol>\n<li>Hotel A\n<ul>\n<li>$120</li>\n<li>Pool</li>\n</ul>\n</li>\n<li>Hotel B\n<ul>\n<li>$90</li>\n</ul>\n</li>\n</ol>\n<p>Done</p>")
+        #expect(ResultPageRenderer.markdownToHTML("3. Third\nText").hasPrefix("<ol start=\"3\">\n<li>Third</li>"))
+    }
+
+    @Test func aSkillsResultPageShowsTheCommandNotItsInstructions() async throws {
+        let store = SkillStore(root: FileManager.default.temporaryDirectory.appending(path: "skills-\(UUID().uuidString)"))
+        try store.install(files: ["SKILL.md": Data("---\nname: compare\ndescription: d\n---\nCompare prices.".utf8)], sourceFilename: nil)
+        let app = AppModel(settings: SettingsStore(defaults: UserDefaults(suiteName: "oak-result-tests-\(UUID().uuidString)")!),
+                           browser: TestBrowser.make(), skills: store)
+        let mock = MockProvider(steps: [
+            MockProvider.tool("present_result_page", ["title": "Mugs", "markdown": "Blue wins."]),
+            MockProvider.answer("Done."),
+        ])
+        app.providerResolver = { mock }
+        app.runSkill("compare", arguments: "mugs")
+        await app.session.waitUntilFinished()
+        #expect(app.browser.lastResultPage?.prompt == "/compare mugs")
+    }
+
     @Test func promptWhatIPadsSupportIPadOS27() async throws {
         let prompt = "What iPads support iPadOS 27?"
         let sourcePage = """

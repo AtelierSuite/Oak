@@ -43,7 +43,6 @@ final class ControlArbiter {
 
     // MARK: Transitions
 
-    /// A task starts: the agent takes control.
     func beginTask() {
         state = .agent
     }
@@ -60,7 +59,6 @@ final class ControlArbiter {
         state = .agent
     }
 
-    /// The user tapped Done in the handoff banner.
     func userTappedDone() {
         onHandoffDone?()
     }

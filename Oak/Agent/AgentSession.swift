@@ -31,6 +31,7 @@ final class AgentSession {
         let id = UUID()
         let summary: String
         let host: String
+        let action: Guardrails.Action?
     }
 
     /// The outcome of one model turn.
@@ -65,8 +66,9 @@ final class AgentSession {
     private(set) var pendingConfirmation: ActionConfirmation?
     /// A Markdown result page staged by `present_result_page`, displayed in the WebView once done.
     private(set) var stagedResultPage: ResultPage?
-    /// The step at which the user last approved a confirm_action (#15 click backstop).
-    private(set) var lastApprovedConfirmationStep: Int?
+    @ObservationIgnored private var blockedAction: Guardrails.Action?
+    @ObservationIgnored private var approvedAction: Guardrails.Action?
+    @ObservationIgnored private var approvalStep = 0
 
     /// The conversation of the current/last task (provider-neutral).
     private(set) var conversation = AgentConversation()
@@ -74,7 +76,7 @@ final class AgentSession {
     // Configuration
     @ObservationIgnored var maxSteps = 40
     @ObservationIgnored var maxDuration: Duration = .seconds(600)
-    @ObservationIgnored let registry: ToolRegistry
+    @ObservationIgnored let registry = ToolRegistry(BrowserTools.all() + InteractionTools.all() + TaskMemoryTools.all() + [HandoffTools.requestUserAction, SecretTools.requestSecret, SkillTools.loadSkill])
     @ObservationIgnored let redactor = Redactor()
     @ObservationIgnored var hygiene = ContextHygiene()
 
@@ -91,6 +93,8 @@ final class AgentSession {
     @ObservationIgnored private var isContinuingTask = false
     @ObservationIgnored private var currentTaskPrompt: String?
     @ObservationIgnored private var userDisplayPrompt: String?
+    /// `currentTaskPrompt` as the user typed it ("/name args" for a skill).
+    @ObservationIgnored private var currentDisplayPrompt: String?
     @ObservationIgnored private var pendingSelectedText: String?
     /// Set when the user steers an internal-loop provider, so it stops at the next tool call
     /// and the message can be added to the conversation.
@@ -105,21 +109,13 @@ final class AgentSession {
         didSet { if isRunning != oldValue { ScreenAwake.set(isRunning) } }
     }
 
-    init(registry: ToolRegistry? = nil) {
-        self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all() + TaskMemoryTools.all() + [HandoffTools.requestUserAction, SecretTools.requestSecret, SkillTools.loadSkill])
-    }
-
     // MARK: Lifecycle
-
-    /// The skill the current task runs (`/name`); its `allowed-domains` scope navigation (#15).
-    private(set) var activeSkill: Skill?
 
     /// Starts a task on the selected model. `continuing` keeps the last task's conversation and
     /// transcript, for a follow-up prompt.
     func start(prompt: String, skill: Skill? = nil, continuing: Bool = false, selectedText: String? = nil) {
         let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty, !isRunning else { return }
-        activeSkill = skill
         warnedBudget = false
         verification = VerificationTracker()
         let continuing = continuing && skill == nil && !conversation.messages.isEmpty
@@ -134,6 +130,7 @@ final class AgentSession {
         pendingSteering = []
         steerRequested = false
         let displayPrompt = skill.map { "/\($0.name)" + (prompt.contains("Arguments: ") ? " " + (prompt.components(separatedBy: "Arguments: ").last ?? "") : "") } ?? prompt
+        currentDisplayPrompt = displayPrompt
         if !continuing || userDisplayPrompt == nil { userDisplayPrompt = displayPrompt }
         transcript.append(.userPrompt(displayPrompt))
         finalAnswer = nil
@@ -142,7 +139,8 @@ final class AgentSession {
         toolErrorCount = 0
         noEffectActionCount = 0
         escalationCount = 0
-        lastApprovedConfirmationStep = nil
+        blockedAction = nil
+        clearApproval()
         if !continuing {
             toolNames = [:]
             conversation = AgentConversation()
@@ -199,10 +197,9 @@ final class AgentSession {
         return true
     }
 
-    /// Adds any pending steering messages to the conversation. Returns whether there were any.
-    @discardableResult
-    private func applySteering() -> Bool {
-        guard !pendingSteering.isEmpty else { return false }
+    /// Adds any pending steering messages to the conversation.
+    private func applySteering() {
+        guard !pendingSteering.isEmpty else { return }
         for message in pendingSteering {
             transcript.append(.userPrompt(message))
             conversation.append(AgentMessage(role: .user, content: [.text(
@@ -211,7 +208,6 @@ final class AgentSession {
         pendingSteering = []
         steerRequested = false
         statusText = String(localized: "Reading your message…")
-        return true
     }
 
     /// The transcript records every host visited during the task (#15).
@@ -571,19 +567,21 @@ final class AgentSession {
         stagedResultPage = ResultPage(
             title: redactor.redact(title),
             markdown: redactor.redact(markdown),
-            prompt: currentTaskPrompt.map { redactor.redact($0) }
+            prompt: currentDisplayPrompt.map { redactor.redact($0) }
         )
     }
 
     /// Loads any staged result page into the browser right before finishing the task.
     private func presentStagedResultPageIfNeeded() async {
-        guard let page = stagedResultPage else { return }
+        guard !Task.isCancelled, let page = stagedResultPage else { return }
         stagedResultPage = nil
         statusText = String(localized: "Presenting result page…")
         await app?.browser.loadResultPage(page)
     }
 
+    // `stop()` already ended a cancelled task, and another may be running by now.
     private func finish(answer: String) {
+        guard !Task.isCancelled else { return }
         let answer = redactor.redact(answer)
         transcript.append(.answer(answer), provider: activeProvider)
         finalAnswer = answer
@@ -593,6 +591,7 @@ final class AgentSession {
     }
 
     private func finish(error message: String) {
+        guard !Task.isCancelled else { return }
         let message = redactor.redact(message)
         transcript.append(.error(message), provider: activeProvider)
         finalAnswer = "⚠️ " + message
@@ -613,6 +612,8 @@ final class AgentSession {
         // Save before secrets.endTask() clears the Redactor so no secret can reach disk.
         recordTaskHistory(completed: completed)
         app?.browser.navigationGate = nil
+        blockedAction = nil
+        clearApproval()
         answerPendingPrompts()
         app?.secrets.endTask()
         app?.arbiter.endTask()
@@ -753,30 +754,49 @@ final class AgentSession {
     }
 
     func confirm(_ summary: String) async -> Bool {
+        clearApproval()
         let host = app?.browser.url?.host() ?? ""
+        let action = blockedAction
+        blockedAction = nil
+        let summary = summary + (action.map { "\n" + $0.description } ?? "")
         return await withCheckedContinuation { c in
             confirmationContinuation?.resume(returning: false)
             confirmationContinuation = c
-            pendingConfirmation = ActionConfirmation(summary: summary, host: host)
+            pendingConfirmation = ActionConfirmation(summary: summary, host: host, action: action)
             phase = .waitingForUser
         }
     }
 
     func answerConfirmation(_ approved: Bool) {
+        approvedAction = approved ? pendingConfirmation?.action : nil
         pendingConfirmation = nil
         if isRunning { phase = .working }
-        if approved { lastApprovedConfirmationStep = stepCount }
+        approvalStep = stepCount
+        blockedAction = nil
         transcript.append(.notice(approved ? String(localized: "You approved the action.") : String(localized: "You declined the action.")))
         confirmationContinuation?.resume(returning: approved)
         confirmationContinuation = nil
     }
 
-    /// Uses up a recent confirm_action approval (valid for the next few steps), for the #15 click
-    /// backstop. Returns whether one was available.
-    func consumeApproval() -> Bool {
-        guard let step = lastApprovedConfirmationStep, stepCount - step <= 3 else { return false }
-        lastApprovedConfirmationStep = nil
-        return true
+    func discardUnrelatedApproval(for name: String) {
+        if ["snapshot", "find", "read_text", "extract", "screenshot"].contains(name) { return }
+        blockedAction = nil
+        if approvedAction?.name == "POST", approvedAction?.input == .string(name) { return }
+        clearApproval()
+    }
+
+    private func clearApproval() {
+        approvedAction = nil
+    }
+
+    func authorize(_ action: Guardrails.Action) -> Bool {
+        defer { clearApproval() }
+        if approvedAction == action, stepCount - approvalStep <= 3 {
+            blockedAction = nil
+            return true
+        }
+        blockedAction = action
+        return false
     }
 
     /// The phase while a handoff is in progress (#10).

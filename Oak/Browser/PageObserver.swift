@@ -39,10 +39,6 @@ struct PageScreenshot: Sendable {
     let pixelSize: CGSize
     /// CSS px per screenshot px. Multiply model coordinates by this to get CSS px.
     let cssPerPixel: Double
-
-    func cssPoint(fromScreenshot p: CGPoint) -> CGPoint {
-        CGPoint(x: p.x * cssPerPixel, y: p.y * cssPerPixel)
-    }
 }
 
 /// Observation helpers for the agent: snapshot, screenshot and text (#4).
@@ -78,7 +74,7 @@ final class PageObserver {
         return lines.isEmpty ? "No matching controls or headings." : lines.joined(separator: "\n")
     }
 
-    func snapshot(mode: PageSnapshot.Mode = .compact, maxChars: Int? = nil, textOnly: Bool = false) async throws -> PageSnapshot {
+    func snapshot(mode: PageSnapshot.Mode = .compact, textOnly: Bool = false) async throws -> PageSnapshot {
         if let dialog = engine.pendingDialog {
             // A modal JS dialog blocks the page's scripts; report it without touching the page.
             let text = """
@@ -88,8 +84,7 @@ final class PageObserver {
                 """
             return PageSnapshot(text: text, elements: [], url: engine.url?.absoluteString ?? "", title: engine.title)
         }
-        var options: [String: JSONValue] = ["mode": .string(mode.rawValue), "textOnly": .bool(textOnly)]
-        if let maxChars { options["maxChars"] = .number(Double(maxChars)) }
+        let options: [String: JSONValue] = ["mode": .string(mode.rawValue), "textOnly": .bool(textOnly)]
         let result = try await engine.bridge.callHelper("snapshot", [.object(options)])
         var text = result["text"]?.stringValue ?? ""
         var elements = Self.elements(result, prefix: "")
@@ -97,7 +92,7 @@ final class PageObserver {
         var seen: Set<String> = []
         var frameOptions = options
         frameOptions["bare"] = true
-        frameOptions["maxChars"] = .number(Double(maxChars ?? (mode == .compact ? 3000 : 12000)))
+        frameOptions["maxChars"] = .number(mode == .compact ? 3000 : 12000)
         for frame in engine.isolatedFrames {
             guard let r = try? await engine.bridge.callHelper("snapshot", [.object(frameOptions)], frame: frame.id, timeout: 5),
                   let key = r["frameKey"]?.stringValue, key == frame.key, seen.insert(key).inserted else {

@@ -21,11 +21,6 @@ REMOTE='$HOME/OakScreenshots'
 APP_PROCESS=OakScreenshots/$APP_NAME.app/Contents/MacOS/$APP_NAME
 WINDOW_WIDTH=1280 WINDOW_HEIGHT=800
 
-typeset -A STAGES=(
-  01-browsing ""
-  04-result-page ""
-  07-skills ""
-)
 SHOTS=(01-browsing 04-result-page 07-skills)
 
 # MARK: - The VM
@@ -112,17 +107,10 @@ for language in $LANGUAGES; do
   for shot in $SHOTS; do
     [[ -z $ONLY || ,$ONLY, == *,$shot,* ]] || continue
     vm "mkdir -p $REMOTE/work/$shot"
-    if [[ -x $SCRIPT_DIR/samples.sh ]]; then
-      samples=$("$SCRIPT_DIR/samples.sh" Mac $language)
-      tar -C "$samples" -czf $WORK/samples.tgz .
-      rm -rf "$samples"
-      send $WORK/samples.tgz work/$shot/samples.tgz
-      vm "cd $REMOTE/work/$shot && tar xzf samples.tgz && rm samples.tgz"
-    fi
 
     # Through LaunchServices, so the app belongs to the logged-in session rather than prlctl exec's.
     vm "$REMOTE/vmtool park-pointer; open -n -a \"$REMOTE/$APP_NAME.app\" --args \
-      -ScreenshotMode YES -ScreenshotStage $shot -ScreenshotAppearance light ${=STAGES[$shot]} -ScreenshotDirectory \"$REMOTE/work/$shot\" \
+      -ScreenshotMode YES -ScreenshotStage $shot -ScreenshotAppearance light \
       -AppleLanguages \"($language)\" -AppleLocale $locale \
       -NSNavPanelExpandedStateForSaveMode NO -NSNavLastRootDirectory \"$REMOTE/work/$shot\" \
       -ApplePersistenceIgnoreState YES -NSQuitAlwaysKeepsWindows NO"
@@ -155,7 +143,6 @@ for language in $LANGUAGES; do
     scale=$(( $(sips -g pixelWidth $WORK/screen.png | awk '/pixelWidth/ { print $2 }') / display_width ))
     read -r _ x y width height <<< "$window"
     "$SCRIPT_DIR/crop.swift" $WORK/screen.png $x $y $width $height $scale "$raw_dir/$shot.png"
-    rm -f "$raw_dir/$shot-sheet.png" "$raw_dir/$shot-sheet.txt"
 
     vm "kill $pid; while kill -0 $pid 2>/dev/null; do sleep 0.2; done; rm -rf $REMOTE/work"
     pid=""

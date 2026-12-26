@@ -28,7 +28,7 @@ struct TabbedBrowser: View {
                 } page: { _ in
                     tabs
                 } tabLabel: { tab in
-                    Text(tab.pageIdentity?.label ?? tab.root.url?.host() ?? "New Tab")
+                    Text(tab.pageIdentity?.label ?? tab.root.url?.host() ?? String(localized: "New Tab"))
                 }
                 .tabOmniboxEditing(isEditing: Bindable(app).omniboxEditing) {
                     PromptBar(layout: .toolbar)
@@ -84,7 +84,7 @@ private struct BrowserTabOverview: View {
     var body: some View {
         TabSwitcher(store: app.tabStore, placeholderIcon: .systemImage("globe"),
                     rebuildingPath: { _, _ in false }) { tab in
-            Text(tab.pageIdentity?.label ?? tab.root.url?.host() ?? "New Tab")
+            Text(tab.pageIdentity?.label ?? tab.root.url?.host() ?? String(localized: "New Tab"))
                 .lineLimit(1)
         } topTrailingItem: {
             HStack(spacing: 4) {
@@ -429,7 +429,7 @@ private struct WebScrollEdge: ViewModifier {
 
     func body(content: Content) -> some View {
         if let webView {
-            content.scrollEdgeEffect(over: webView.scrollView, edge: .bottom)
+            content.scrollEdgeEffect(over: webView.scrollView)
         } else {
             content
         }

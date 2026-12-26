@@ -69,6 +69,32 @@ struct CrossOriginFrameTests {
         #expect(try await status(engine) == "Paid by Ada (Yearly)")
     }
 
+    @Test func aSecretFillsAFieldInTheFrame() async throws {
+        let engine = try await load()
+        let app = AppModel(browser: engine)
+        app.secrets.taskHost = "fixtures"
+        let snap = try await engine.observer.snapshot(mode: .full)
+        let holder = try #require(snap.elements.first { $0.name == "Cardholder" }?.ref)
+        let answer = Task { @MainActor in
+            for _ in 0..<200 where app.secrets.pending == nil { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(app.secrets.pending?.host == "payments")
+            #expect(app.secrets.pending?.taskHost == "fixtures")
+            app.secrets.answer("hunter2")
+        }
+        let gate = SecretTools.gate(app: app)
+        let shot = ToolCall(id: "shot", name: "screenshot", input: [:])
+        let spec = BrowserTools.screenshot.spec
+        #expect(await gate(shot, spec) == nil)
+        let outcome = try await app.secrets.request(label: "Card", kind: .other, ref: holder, submitRef: nil)
+        try await answer.value
+        #expect(outcome == .filled(submitted: false))
+        #expect(await gate(shot, spec)?.contains("visible") == true)
+        let id = try #require(engine.isolatedFrames.first?.id)
+        #expect(try await engine.bridge.evaluate("return document.getElementById('holder').value;", frame: id) == "hunter2")
+        engine.dropFrame(id)
+        #expect(await gate(shot, spec) != nil)
+    }
+
     @Test func readTextIncludesFrameText() async throws {
         let engine = try await load()
         let text = try await engine.observer.readText().text

@@ -22,8 +22,7 @@ nonisolated final class ClaudeProvider: AgentModelProvider {
 
     var id: ProviderID { .claude }
     var capabilities: ProviderCapabilities {
-        ProviderCapabilities(supportsImages: true, contextTokens: 1_000_000, supportsEffort: true,
-                             prefersCompactSnapshots: false, managesContextServerSide: true)
+        ProviderCapabilities(supportsImages: true, contextTokens: 1_000_000, managesContextServerSide: true)
     }
 
     init(config: ClaudeConfig, transport: any HTTPTransport = URLSessionTransport(),
@@ -38,11 +37,6 @@ nonisolated final class ClaudeProvider: AgentModelProvider {
     static func defaultBackoff(attempt: Int, retryAfter: TimeInterval?) -> TimeInterval {
         if let retryAfter { return min(retryAfter, 60) }
         return min(pow(2, Double(attempt - 1)) * 1.5 + Double.random(in: 0...0.5), 20)
-    }
-
-    func isAvailable() async -> Availability {
-        config.apiKey.trimmingCharacters(in: .whitespaces).isEmpty
-            ? .unavailable(reason: "Add a Claude API key in Settings.") : .available
     }
 
     func respond(to conversation: AgentConversation, tools: [ToolSpec], system: String) -> AsyncThrowingStream<ProviderEvent, Error> {
@@ -89,12 +83,7 @@ nonisolated final class ClaudeProvider: AgentModelProvider {
                 }
                 for try await line in response.lines {
                     try Task.checkCancellation()
-                    switch try parser.consume(line: line) {
-                    case .events(let events):
-                        for e in events { continuation.yield(e) }
-                    case .finished:
-                        break
-                    }
+                    for e in try parser.consume(line: line) { continuation.yield(e) }
                 }
                 guard parser.isComplete else {
                     throw parser.emittedContent ? ProviderError.network("The response ended early.")

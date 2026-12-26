@@ -260,7 +260,7 @@ struct SlashSuggestionList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(app.slashSuggestions.prefix(6).enumerated()), id: \.element.id) { i, s in
+            ForEach(Array(app.slashSuggestions.enumerated()), id: \.element.id) { i, s in
                 Button { app.chooseSuggestion(s) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: s.isBuiltin ? "command" : "puzzlepiece.extension")

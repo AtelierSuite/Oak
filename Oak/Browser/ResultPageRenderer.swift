@@ -190,7 +190,6 @@ nonisolated enum ResultPageRenderer {
             let line = lines[i]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
-            // Blank line
             if trimmed.isEmpty {
                 i += 1
                 continue
@@ -215,14 +214,12 @@ nonisolated enum ResultPageRenderer {
                 continue
             }
 
-            // ATX heading (# .. ######)
             if let heading = parseHeading(trimmed) {
                 out.append("<h\(heading.level)>\(renderInline(heading.text))</h\(heading.level)>")
                 i += 1
                 continue
             }
 
-            // Horizontal rule
             if isHorizontalRule(trimmed) {
                 out.append("<hr>")
                 i += 1
@@ -246,7 +243,6 @@ nonisolated enum ResultPageRenderer {
                 continue
             }
 
-            // Blockquote
             if trimmed.hasPrefix(">") {
                 var quoteLines: [String] = []
                 while i < lines.count {
@@ -261,7 +257,6 @@ nonisolated enum ResultPageRenderer {
                 continue
             }
 
-            // Unordered list
             if let firstItem = parseUnorderedItem(trimmed) {
                 var items = [firstItem]
                 i += 1
@@ -279,25 +274,30 @@ nonisolated enum ResultPageRenderer {
                 continue
             }
 
-            // Ordered list
-            if let firstItem = parseOrderedItem(trimmed) {
-                var items = [firstItem]
+            if let first = parseOrderedItem(trimmed) {
+                let indent = indentation(line)
+                var items = [(text: first.text, children: [String]())]
                 i += 1
                 while i < lines.count {
-                    let t = lines[i].trimmingCharacters(in: .whitespaces)
-                    if let next = parseOrderedItem(t) {
-                        items.append(next)
-                        i += 1
+                    // Blank lines between items, and indented lines under one, belong to the list.
+                    guard let j = lines[i...].firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { break }
+                    if indentation(lines[j]) >= indent + 2 {
+                        items[items.count - 1].children += lines[i...j]
+                    } else if let next = parseOrderedItem(lines[j].trimmingCharacters(in: .whitespaces)) {
+                        items.append((next.text, []))
                     } else {
                         break
                     }
+                    i = j + 1
                 }
-                let lis = items.map { "<li>\(renderInline($0))</li>" }.joined(separator: "\n")
-                out.append("<ol>\n\(lis)\n</ol>")
+                let lis = items.map { item in
+                    let nested = item.children.isEmpty ? "" : "\n" + markdownToHTML(dedented(item.children)) + "\n"
+                    return "<li>\(renderInline(item.text))\(nested)</li>"
+                }.joined(separator: "\n")
+                out.append("<ol\(first.number == 1 ? "" : " start=\"\(first.number)\"")>\n\(lis)\n</ol>")
                 continue
             }
 
-            // Paragraph
             var paraLines = [trimmed]
             i += 1
             while i < lines.count {
@@ -356,7 +356,16 @@ nonisolated enum ResultPageRenderer {
         return String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces)
     }
 
-    private static func parseOrderedItem(_ line: String) -> String? {
+    private static func indentation(_ line: String) -> Int {
+        line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+    }
+
+    private static func dedented(_ lines: [String]) -> String {
+        let shared = lines.filter { !$0.allSatisfy(\.isWhitespace) }.map { $0.prefix { $0 == " " || $0 == "\t" }.count }.min() ?? 0
+        return lines.map { String($0.dropFirst(shared)) }.joined(separator: "\n")
+    }
+
+    private static func parseOrderedItem(_ line: String) -> (number: Int, text: String)? {
         var idx = line.startIndex
         var digits = 0
         while idx < line.endIndex, line[idx].isNumber {
@@ -366,7 +375,7 @@ nonisolated enum ResultPageRenderer {
         guard digits > 0, idx < line.endIndex, line[idx] == "." || line[idx] == ")" else { return nil }
         idx = line.index(after: idx)
         guard idx < line.endIndex, line[idx] == " " || line[idx] == "\t" else { return nil }
-        return String(line[line.index(after: idx)...]).trimmingCharacters(in: .whitespaces)
+        return (Int(line.prefix(digits)) ?? 1, String(line[line.index(after: idx)...]).trimmingCharacters(in: .whitespaces))
     }
 
     private static func parseTableRow(_ line: String) -> [String]? {

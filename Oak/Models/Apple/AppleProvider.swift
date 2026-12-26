@@ -22,7 +22,6 @@ nonisolated final class AppleProvider: ToolExecutingProvider {
         self.capabilities = capabilities
     }
 
-    /// Creates a provider and reads its capabilities from the model.
     static func make() async -> AppleProvider {
         let model = PrivateCloudComputeLanguageModel()
         let context = (try? await model.contextSize) ?? 32_000
@@ -30,15 +29,10 @@ nonisolated final class AppleProvider: ToolExecutingProvider {
     }
 
     static func configuration(vision: Bool, context: Int) -> ProviderCapabilities {
-        ProviderCapabilities(supportsImages: vision, contextTokens: context, supportsEffort: false,
-                             prefersCompactSnapshots: true)
+        ProviderCapabilities(supportsImages: vision, contextTokens: context, prefersCompactSnapshots: true)
     }
 
     // MARK: Availability
-
-    func isAvailable() async -> Availability {
-        Self.availability()
-    }
 
     static func availability() -> Availability {
         #if targetEnvironment(simulator)

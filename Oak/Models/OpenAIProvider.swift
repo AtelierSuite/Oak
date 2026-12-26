@@ -6,8 +6,7 @@ nonisolated struct OpenAIProvider: AgentModelProvider {
     static let suggestions = [defaultModel, "gpt-5.4-mini", "gpt-5.4", "gpt-4.1"]
     let id = ProviderID.openAI
     var capabilities: ProviderCapabilities {
-        ProviderCapabilities(supportsImages: true, contextTokens: model == Self.defaultModel ? 1_050_000 : 400_000,
-                             supportsEffort: false)
+        ProviderCapabilities(supportsImages: true, contextTokens: model == Self.defaultModel ? 1_050_000 : 400_000)
     }
     let model: String
     private let key: String
@@ -23,10 +22,6 @@ nonisolated struct OpenAIProvider: AgentModelProvider {
         self.model = name.isEmpty ? Self.defaultModel : name
         self.transport = transport
         self.sleep = sleep
-    }
-
-    func isAvailable() async -> Availability {
-        key.isEmpty ? .unavailable(reason: String(localized: "Add an OpenAI API key in Settings.")) : .available
     }
 
     func testConnection() async -> String? {

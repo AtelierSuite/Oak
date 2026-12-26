@@ -88,20 +88,20 @@ enum BrowserTools {
     static let goBack = ClosureTool(ToolSpec(name: "go_back", description: "Go back in history and return the page snapshot.", requiresPageLock: true)) { _, c in
         let b = try browser(c)
         guard b.canGoBack else { return .error("There is no previous page") }
-        await b.goBack()
+        if let reason = await b.goBack() { return .error(reason) }
         return await withSnapshot("Now at \(b.url?.absoluteString ?? "")\nTitle: \(b.title)", b, c)
     }
 
     static let goForward = ClosureTool(ToolSpec(name: "go_forward", description: "Go forward in history and return the page snapshot.", requiresPageLock: true)) { _, c in
         let b = try browser(c)
         guard b.canGoForward else { return .error("There is no next page") }
-        await b.goForward()
+        if let reason = await b.goForward() { return .error(reason) }
         return await withSnapshot("Now at \(b.url?.absoluteString ?? "")\nTitle: \(b.title)", b, c)
     }
 
     static let reload = ClosureTool(ToolSpec(name: "reload", description: "Reload the page and return its snapshot.", requiresPageLock: true)) { _, c in
         let b = try browser(c)
-        await b.reload()
+        if let reason = await b.reload() { return .error(reason) }
         return await withSnapshot("Reloaded \(b.url?.absoluteString ?? "")", b, c)
     }
 
@@ -311,7 +311,7 @@ enum BrowserTools {
 
     static let evalJS = ClosureTool(ToolSpec(
         name: "eval_js",
-        description: "Run JavaScript as the body of an async function in an isolated world (shares the DOM, not page globals). `args` become local variables. Return a JSON-serializable value. Prefer the action tools for interaction.",
+        description: "Run JavaScript as the body of an async function in an isolated world (shares the DOM, not page globals). `args` become local variables. Return a JSON-serializable value. Simple reads like return document.title; need no approval. Other scripts and arguments require confirmation. Prefer snapshot, extract and scroll.",
         inputSchema: .object(properties: [
             .init("script", .string(description: "Function body, e.g. return document.title;")),
             .init("args", .string(description: "Optional JSON object whose keys become local variables, e.g. {\"q\": \"shoes\"}"), required: false),
@@ -325,8 +325,6 @@ enum BrowserTools {
             }
             args = parsed
         }
-        // Reserved names used by the bridge.
-        args["fn"] = nil
         let value = try await b.bridge.evaluate(try input.requiredString("script"), args: args)
         // Never hand tokens to the model (#15).
         let (text, redacted) = Redactor.redactTokens(JSBridge.truncatedJSON(value))

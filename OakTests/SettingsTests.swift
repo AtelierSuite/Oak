@@ -19,13 +19,13 @@ struct SettingsTests {
         let b = SettingsStore(defaults: UserDefaults(suiteName: suite)!, keychain: keychain)
         #expect(b.primaryModel == .claude)
         #expect(b.claudeModel == "claude-sonnet-5-5")
-        #expect(b.claudeConfig.effort == "medium")
-        #expect(b.claudeConfig.maxTokens == 32_000)
+        #expect(b.claudeConfig?.effort == "medium")
+        #expect(b.claudeConfig?.maxTokens == 32_000)
         #expect(b.maxSteps == 25)
         #expect(!b.requireConfirmation)
         #expect(b.claudeAPIKey == "sk-ant-persist-1234")
         #expect(b.maskedAPIKey == "sk-…1234")
-        #expect(b.claudeConfig.endpoint.absoluteString == "https://gateway.example.com")
+        #expect(b.claudeConfig?.endpoint.absoluteString == "https://gateway.example.com")
         b.setClaudeAPIKey(nil)
         #expect(b.claudeAPIKey == nil)
     }
@@ -78,5 +78,24 @@ struct SettingsTests {
         #expect(SettingsStore.validateEndpoint("http://localhost:8080") == nil)
         #expect(SettingsStore.validateEndpoint("http://example.com") != nil)
         #expect(SettingsStore.validateEndpoint("not a url") != nil)
+    }
+
+    @Test func aGatewayKeyNeverFallsBackToTheDefaultEndpoint() async {
+        let s = SettingsStore(defaults: UserDefaults(suiteName: "oak-settings-\(UUID().uuidString)")!,
+                              keychain: KeychainStore(service: "oak-tests-\(UUID().uuidString)"))
+        s.primaryModel = .claude
+        s.setClaudeAPIKey("fake-gateway-key")
+        defer { s.setClaudeAPIKey(nil) }
+        for padded in ["https://gw.example.com ", " https://gw.example.com", "https://gw.example.com\n"] {
+            s.claudeEndpoint = padded
+            #expect(s.claudeConfig?.endpoint.absoluteString == "https://gw.example.com")
+        }
+        for invalid in ["", "gw.example.com", "not a url", "http://gw.example.com"] {
+            s.claudeEndpoint = invalid
+            #expect(s.claudeConfig == nil)
+            let selection = await ModelRouter(settings: s).provider()
+            #expect(selection.provider == nil)
+            #expect(selection.error == SettingsStore.validateEndpoint(invalid))
+        }
     }
 }

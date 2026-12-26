@@ -2,8 +2,8 @@ import Foundation
 import WebKit
 @testable import Oak
 
-/// Serves fixtures at `oak-test://fixtures/<name>` and a slow JSON endpoint at
-/// `oak-test://fixtures/api/delay?ms=N&item=X`, so pages can make real fetch/XHR requests.
+/// Serves fixtures at `oak-test://fixtures/<name>`, the eval site (`site-<name>.html`) at
+/// `oak-test://site/<name>`, and a slow JSON endpoint at `/api/delay?ms=N&item=X&price=P`, so pages can make real fetch/XHR requests.
 @MainActor
 final class FixtureServer: NSObject, WKURLSchemeHandler {
     static let base = "oak-test://fixtures/"
@@ -16,17 +16,19 @@ final class FixtureServer: NSObject, WKURLSchemeHandler {
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let ms = Int(query.first { $0.name == "ms" }?.value ?? "") ?? 0
             let item = query.first { $0.name == "item" }?.value ?? "item"
+            let price = query.first { $0.name == "price" }?.value ?? "0.00"
             let id = ObjectIdentifier(task)
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(ms))
                 guard !self.stopped.contains(id) else { return }
-                let body = (try? JSONSerialization.data(withJSONObject: ["item": item])) ?? Data()
+                let body = (try? JSONSerialization.data(withJSONObject: ["item": item, "price": price])) ?? Data()
                 Self.respond(task, url: url, type: "application/json", body: body)
             }
             return
         }
-        guard let body = try? Fixtures.html(path.isEmpty ? "index" : path) else {
-            Self.respond(task, url: url, status: 404, type: "text/html", body: Data("<h1>404</h1>".utf8))
+        let name = (url.host() == "site" ? "site-" : "") + (path.isEmpty ? "index" : path)
+        guard let body = (try? Fixtures.html(name)) ?? (try? Fixtures.html("site-" + name)) else {
+            Self.respond(task, url: url, status: 404, type: "text/html", body: Data("<title>Not found</title><h1>404</h1>".utf8))
             return
         }
         Self.respond(task, url: url, type: "text/html; charset=utf-8", body: Data(body.utf8))

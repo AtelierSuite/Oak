@@ -4,6 +4,8 @@ import WebKit
 final class OakWebView: WKWebView {
     /// The tab this web view belongs to in the tab UI, once it has one.
     var tabKey: UUID?
+    var documentID = UUID()
+    var secretFrames: Set<Int> = []
     var onAskAboutSelection: (() -> Void)?
 
     /// When true, user input is blocked (the agent has control). Programmatic JS and the

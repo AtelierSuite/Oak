@@ -29,7 +29,6 @@ final class HandoffCoordinator {
     unowned let arbiter: ControlArbiter
     /// Toggles the "waiting for you" status in the session.
     var onWaitingChanged: ((Bool) -> Void)?
-    private(set) var isActive = false
     private var observers: [NSObjectProtocol] = []
 
     init(browser: BrowserEngine, arbiter: ControlArbiter) {
@@ -41,7 +40,6 @@ final class HandoffCoordinator {
     /// Throws `CancellationError` when the task is cancelled (Cancel task / Stop).
     func handoff(reason: String, until conditions: [WaitCondition], timeout: Double) async throws -> Result {
         let once = ResumeOnce<(Status, String?)>()
-        isActive = true
         arbiter.beginHandoff(reason: reason)
         onWaitingChanged?(true)
         arbiter.onHandoffDone = { once.resume(.success((.userDone, nil))) }
@@ -56,7 +54,6 @@ final class HandoffCoordinator {
             waiter.cancel()
             arbiter.onHandoffDone = nil
             stopObservingBackground()
-            isActive = false
             onWaitingChanged?(false)
         }
         let (status, matched) = try await withTaskCancellationHandler {

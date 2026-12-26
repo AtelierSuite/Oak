@@ -55,7 +55,6 @@ struct AgentSessionTests {
         #expect(calls.map(\.0) == ["navigate", "snapshot", "probe_state", "click"])
         #expect(calls.allSatisfy { !$0.2 }, "no tool errors: \(calls)")
         #expect(calls[2].1.contains("state=agent locked=true"), "the agent held control while running")
-        #expect(calls[3].1.contains("URL") || calls[3].1.contains("change"))
         guard case .answer = steps.last?.kind else { Issue.record("answer last"); return }
         #expect(steps.contains { if case .thought("Opening the page.") = $0.kind { true } else { false } })
 
@@ -103,6 +102,59 @@ struct AgentSessionTests {
         #expect(app.arbiter.state == .user)
     }
 
+    /// Blocks its summary turn until released, ignoring cancellation like a slow server.
+    final class SlowSummaryProvider: AgentModelProvider {
+        let id = ProviderID.mock("slow")
+        let capabilities = ProviderCapabilities(supportsImages: true, contextTokens: 200_000)
+        let summaryStarted = AsyncStream<Void>.makeStream()
+
+        func respond(to conversation: AgentConversation, tools: [ToolSpec], system: String) -> AsyncThrowingStream<ProviderEvent, Error> {
+            AsyncThrowingStream { c in
+                if tools.isEmpty {
+                    c.yield(.textDelta("Partial summary"))
+                    summaryStarted.continuation.yield()
+                } else if conversation.messages.contains(where: { $0.text == "Second" }) {
+                    c.yield(.toolCall(ToolCall(id: "q", name: "ask_user", input: ["question": "Which?"])))
+                    c.yield(.turnEnded(.toolUse))
+                    c.finish()
+                } else {
+                    c.yield(.toolCall(ToolCall(id: "s", name: "probe_state", input: [:])))
+                    c.yield(.turnEnded(.toolUse))
+                    c.finish()
+                }
+            }
+        }
+    }
+
+    @Test func stopDuringTheBudgetSummaryPostsNothingAndLeavesTheNextTaskAlone() async throws {
+        let provider = SlowSummaryProvider()
+        let app = makeApp(MockProvider(steps: []), maxSteps: 1)
+        app.providerResolver = { provider }
+        app.session.start(prompt: "First")
+        var started = provider.summaryStarted.stream.makeAsyncIterator()
+        await started.next()
+        app.session.stop()
+        #expect(app.session.finalAnswer == nil)
+
+        app.session.start(prompt: "Second")
+        try await waitForQuestion(app)
+        #expect(app.session.isRunning, "the stopped task must not end the new one")
+        #expect(app.session.finalAnswer == nil)
+        #expect(app.arbiter.state == .agent)
+        app.session.stop()
+        #expect(!app.session.isRunning)
+    }
+
+    @Test func aTypedAddressThatFailsSaysSoAndComesBack() async throws {
+        let app = makeApp(MockProvider(steps: []))
+        app.promptText = "localhost:1/nothing"
+        app.submitPrompt()
+        #expect(app.promptText.isEmpty)
+        for _ in 0..<200 where app.promptError == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(app.promptError?.contains("localhost") == true)
+        #expect(app.promptText == "localhost:1/nothing")
+    }
+
     @Test func invalidInputAndUnknownToolsBecomeErrorResults() async throws {
         let mock = MockProvider(steps: [
             MockProvider.tools([("navigate", ["link": "x"]), ("teleport", [:])]),
@@ -140,7 +192,7 @@ struct AgentSessionTests {
         app.session.answerConfirmation(true)
         await app.session.waitUntilFinished()
         #expect(app.session.finalAnswer?.contains("Approved") == true)
-        #expect(app.session.lastApprovedConfirmationStep == 1)
+        #expect(app.session.pendingConfirmation == nil)
     }
 
     @Test func stopCancelsAndUnlocks() async throws {

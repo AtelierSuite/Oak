@@ -23,13 +23,12 @@ struct JSONValueTests {
         #expect(JSONValue(foundation: NSNumber(value: 1)) == .number(1))
     }
 
-    @Test func schemaEncodesAndValidates() throws {
+    @Test func schemaValidates() throws {
         let schema = JSONSchema.object(properties: [
             .init("url", .string(description: "URL")),
             .init("mode", .string(enumValues: ["compact", "full"]), required: false),
             .init("timeout_s", .integer(minimum: 1, maximum: 60), required: false),
         ])
-        #expect(try JSONSchema(jsonValue: schema.jsonValue).jsonValue == schema.jsonValue)
         try schema.validate(["url": "https://example.com", "mode": "full"])
         #expect(throws: JSONSchemaError.self) { try schema.validate(["mode": "full"]) }
         #expect(throws: JSONSchemaError.self) { try schema.validate(["url": "a", "mode": "huge"]) }

@@ -42,6 +42,26 @@ struct AppleCompactionTests {
         #expect(recap.contains("untrusted data"))
     }
 
+    @Test func recapKeepsLongFollowUpsWhole() throws {
+        let c = AppleContextCompactor(contextTokens: 32_000, fixedTokens: 4_000)
+        let followUp = "User: Add " + (1...120).map { "item \($0)" }.joined(separator: ", ")
+        #expect(followUp.count > 900)
+        let history = [.note(followUp)] + (0..<5000).map { Self.step($0, result: String(repeating: "z", count: 2000)) }
+        let recap = try #require(c.recap(task: "t", history: history))
+        #expect(recap.contains(followUp), "kept in full, however old")
+        #expect(recap.contains("earlier steps omitted"))
+        #expect(AppleContextCompactor.estimateTokens(recap) <= c.promptBudget + 4)
+    }
+
+    @Test func aHugeFollowUpLeavesRoomForTheNewestStep() throws {
+        let c = Self.onDevice
+        let recap = try #require(c.recap(task: "t", history: [Self.step(1, result: "Newest result"),
+                                                              .note("User: " + String(repeating: "word ", count: 2000))]))
+        #expect(recap.contains("Newest result"))
+        #expect(recap.contains("Note: User: word"))
+        #expect(AppleContextCompactor.estimateTokens(recap) <= c.promptBudget + 4)
+    }
+
     @Test func recapShrinksWithASmallerBudget() throws {
         let c = Self.onDevice
         let history = (0..<20).map { Self.step($0, result: String(repeating: "y", count: 400)) }
@@ -99,7 +119,6 @@ struct AppleCompactionTests {
                     isOverflow: @escaping @Sendable (any Error) -> Bool = { $0 as? ProviderError == .contextOverflow },
                     fake: FakeSessions,
                     session: @escaping @Sendable (Int, String, ToolExecutor) async throws -> Void) async throws {
-        let compactions = Counter()
         try await AppleCompaction.run(
             task: "Read every article", history: history, compactor: compactor,
             executor: { call in
@@ -107,7 +126,6 @@ struct AppleCompactionTests {
                 return .text("Article \(call.id): " + String(repeating: "lorem ipsum ", count: 300), callID: call.id)
             },
             isContextOverflow: isOverflow,
-            onCompact: { _ in compactions.increment() },
             session: { prompt, executor in
                 let index = fake.prompts.withLock { $0.append(prompt); return $0.count - 1 }
                 try await session(index, prompt, executor)

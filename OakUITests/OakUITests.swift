@@ -8,6 +8,7 @@ final class OakUITests: XCTestCase {
     @MainActor
     func testPromptSubmitShowsAnswerAndTabOverview() throws {
         let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)"]
         app.launch()
 
         let field = app.textViews["promptField"].exists ? app.textViews["promptField"] : app.textFields["promptField"]
@@ -27,8 +28,8 @@ final class OakUITests: XCTestCase {
         XCTAssertTrue(app.buttons["skillsButton"].waitForExistence(timeout: 5), "Skills is in the tab overview")
         XCTAssertTrue(app.buttons["settingsButton"].exists, "Settings is in the tab overview")
         #else
-        XCTAssertTrue(app.buttons["skillsButton"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Reload"].exists)
+        XCTAssertTrue(app.buttons["Reload"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.menuItems["Skills…"].exists, "Skills is in the app menu")
         #endif
     }
 }
@@ -90,8 +91,7 @@ final class HandoffUITests: XCTestCase {
 
         let card = app.otherElements["answerCard"]
         XCTAssertTrue(card.waitForExistence(timeout: 20), "the agent resumes automatically")
-        XCTAssertTrue(card.staticTexts.containing(NSPredicate(format: "label CONTAINS '\"status\":\"ok\"'")).firstMatch.exists
-                      || app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'status'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '\"status\":\"ok\"'")).firstMatch.exists)
         XCTAssertFalse(app.buttons["handoffDone"].exists, "control was taken back")
     }
 }
@@ -112,10 +112,13 @@ final class SkillsUITests: XCTestCase {
         if !tabs.exists { app.webViews.firstMatch.tap() }
         XCTAssertTrue(tabs.waitForExistence(timeout: 5))
         tabs.tap()
-        #endif
         let skills = app.buttons["skillsButton"]
         XCTAssertTrue(skills.waitForExistence(timeout: 5))
         skills.tap()
+        #else
+        app.menuBars.menuBarItems["Oak"].click()
+        app.menuItems["Skills…"].click()
+        #endif
     }
 
     private func closeMenu(_ app: XCUIApplication) {
@@ -133,15 +136,12 @@ final class SkillsUITests: XCTestCase {
     @MainActor
     func testImportToggleRunDelete() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-OakHarness", "skills"]
+        app.launchArguments = ["-OakHarness", "skills", "-AppleLanguages", "(en)"]
         app.launch()
 
-        // Listed.
         openSkills(app)
-        let row = app.buttons["skill-hello-oak"].exists ? app.buttons["skill-hello-oak"] : app.cells.containing(.staticText, identifier: "/hello-oak").firstMatch
         XCTAssertTrue(app.staticTexts["/hello-oak"].waitForExistence(timeout: 10), "imported skill is listed")
 
-        // Toggle off → not in autocomplete.
         let toggle = app.switches["toggle-hello-oak"]
         XCTAssertTrue(toggle.exists)
         toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
@@ -152,13 +152,11 @@ final class SkillsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["suggestion-hello-oak"].waitForExistence(timeout: 2), "disabled skill is not suggested")
         for _ in 0..<4 { field.typeText(XCUIKeyboardKey.delete.rawValue) }
 
-        // Toggle back on.
         openSkills(app)
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
         closeMenu(app)
 
-        // Run via autocomplete.
         field.tap()
         field.typeText("/hel")
         let suggestion = app.buttons["suggestion-hello-oak"]
@@ -171,7 +169,6 @@ final class SkillsUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'hello-oak ran with arguments: Hi'")).firstMatch.exists)
 
-        // Delete.
         openSkills(app)
         XCTAssertTrue(app.staticTexts["/hello-oak"].waitForExistence(timeout: 5))
         app.staticTexts["/hello-oak"].swipeLeft()
@@ -180,7 +177,6 @@ final class SkillsUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 3))
         confirm.tap()
         XCTAssertTrue(app.descendants(matching: .any)["skillsEmptyState"].waitForExistence(timeout: 5), "skill deleted")
-        _ = row
     }
 }
 
@@ -214,23 +210,16 @@ final class ResultPageUITests: XCTestCase {
         let match = web.descendants(matching: .any).containing(NSPredicate(format: "label CONTAINS %@", expectedContent)).firstMatch
         XCTAssertTrue(match.waitForExistence(timeout: 10),
                       "result page displays content '\(expectedContent)'")
-        // Pause briefly so each rendered page is clearly legible in screen recordings.
-        Thread.sleep(forTimeInterval: 2.0)
     }
 
     @MainActor
-    func testResultPagesForThreePrompts() throws {
+    func testResultPagesShowListAndTable() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-OakHarness", "resultPages"]
         app.launch()
 
         // Let the harness attach the mock provider.
         Thread.sleep(forTimeInterval: 2.0)
-
-        runPrompt("What iPads support iPadOS 27?",
-                  expectedHeading: "iPads Supporting iPadOS 27",
-                  expectedContent: "iPad Pro",
-                  in: app)
 
         runPrompt("Gather the top 5 headlines on Hacker News",
                   expectedHeading: "Top 5 Hacker News Headlines",

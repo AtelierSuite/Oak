@@ -155,7 +155,8 @@ private struct APISection: View {
             guard let provider = app.settings.openAIProvider else { return }
             error = await provider.testConnection()
         } else {
-            error = await ClaudeProvider(config: app.settings.claudeConfig).testConnection()
+            guard let config = app.settings.claudeConfig else { return }
+            error = await ClaudeProvider(config: config).testConnection()
         }
         testSucceeded = error == nil
         testResult = error ?? String(localized: "Connected.")

@@ -82,6 +82,9 @@ final class BrowserEngine: NSObject {
 
     /// Returns a reason string to block a navigation to `URL`, or nil to allow it (#15 domain scope).
     @ObservationIgnored var navigationGate: ((URL) -> String?)?
+    /// Rejects reloading or going back to a page that would send a submitted form again (#15).
+    @ObservationIgnored var resubmissionGate: ((URL, String) -> String?)?
+    @ObservationIgnored private var historyOperation: String?
 
     /// Open tabs (#51). Pages' popups (`window.open`, `target=_blank`) get their own tab, so
     /// `window.opener` and `postMessage` back to the opener work. `webView` is the active one;
@@ -387,14 +390,6 @@ final class BrowserEngine: NSObject {
         #endif
     }
 
-    /// Loads the bundled welcome page as `about:blank`.
-    func loadWelcomePage() {
-        lastResultPage = nil
-        guard let url = Bundle.main.url(forResource: "welcome", withExtension: "html"),
-              let html = try? String(contentsOf: url, encoding: .utf8) else { return }
-        webView.loadHTMLString(html, baseURL: Self.welcomeURL)
-    }
-
     /// Renders a Markdown `ResultPage` as a styled webpage in the active WebView.
     func loadResultPage(_ page: ResultPage) async {
         lastResultPage = page
@@ -451,36 +446,26 @@ final class BrowserEngine: NSObject {
         try await waitForLoad(stream: stream, timeout: timeout, target: baseURL ?? Self.welcomeURL)
     }
 
-    func goBack() async { await performHistoryNavigation { $0.goBack() } }
-    func goForward() async { await performHistoryNavigation { $0.goForward() } }
-    func reload() async { await performHistoryNavigation { $0.reload() } }
+    /// These return why the navigation was blocked, if it was.
+    @discardableResult func goBack() async -> String? { await performHistoryNavigation("go_back") { $0.goBack() } }
+    @discardableResult func goForward() async -> String? { await performHistoryNavigation("go_forward") { $0.goForward() } }
+    @discardableResult func reload() async -> String? { await performHistoryNavigation("reload") { $0.reload() } }
 
-    private func performHistoryNavigation(_ action: (WKWebView) -> WKNavigation?) async {
+    private func performHistoryNavigation(_ operation: String, _ action: (WKWebView) -> WKNavigation?) async -> String? {
+        historyOperation = operation
+        defer { historyOperation = nil }
         let stream = events.stream()
-        guard action(webView) != nil else { return }
-        try? await waitForLoad(stream: stream, timeout: 15, target: webView.url ?? Self.welcomeURL)
+        guard action(webView) != nil else { return nil }
+        do {
+            try await waitForLoad(stream: stream, timeout: 15, target: webView.url ?? Self.welcomeURL)
+        } catch BrowserError.navigationBlocked(let reason) {
+            return reason
+        } catch {}
+        return nil
     }
 
     private func waitForLoad(stream: AsyncStream<NavigationEvent>, timeout: Double, target: URL) async throws {
-        let outcome: NavigationEvent? = await withTaskGroup(of: NavigationEvent?.self) { group in
-            group.addTask {
-                for await event in stream {
-                    switch event {
-                    case .finished, .failed, .blocked, .downloadBlocked: return event
-                    default: continue
-                    }
-                }
-                return nil
-            }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(timeout))
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
-        switch outcome {
+        switch await Self.firstOutcome(in: stream, within: .seconds(timeout)) {
         case .failed(_, let message): throw BrowserError.navigationFailed(message)
         case .blocked(_, let reason): throw BrowserError.navigationBlocked(reason)
         case .downloadBlocked: throw BrowserError.navigationFailed("download blocked")
@@ -491,12 +476,39 @@ final class BrowserEngine: NSObject {
 
     // MARK: Waiting
 
+    /// The first event that ends a navigation, or nil after `duration`.
+    static func firstOutcome(in stream: AsyncStream<NavigationEvent>, within duration: Duration) async -> NavigationEvent? {
+        await withTaskGroup(of: NavigationEvent?.self) { group in
+            group.addTask {
+                for await event in stream {
+                    switch event {
+                    case .finished, .failed, .blocked, .downloadBlocked: return event
+                    case .started, .committed: continue
+                    }
+                }
+                return nil
+            }
+            group.addTask {
+                try? await Task.sleep(for: duration)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
     /// Waits until any condition holds. Checks run on navigation events and every 500 ms,
     /// and keep running across navigations.
     func waitFor(_ conditions: [WaitCondition], timeout: Double) async -> WaitOutcome {
         let deadline = ContinuousClock.now + .seconds(timeout)
+        // Cancelling a pending `next()` ends an AsyncStream, so timer ticks share one stream with
+        // the navigation events instead of racing it.
+        let (wakes, wake) = AsyncStream<NavigationEvent?>.makeStream()
         let stream = events.stream()
-        var iterator = stream.makeAsyncIterator()
+        let forwarder = Task { for await event in stream { wake.yield(event) } }
+        defer { forwarder.cancel() }
+        var iterator = wakes.makeAsyncIterator()
         var navigationFinished = false
         let jsConditions = conditions.compactMap { c in c.jsKind.map { (c, $0) } }
         let jsArgs: JSONValue = .array(jsConditions.map { ["kind": .string($0.1), "value": .string($0.0.value)] })
@@ -514,26 +526,15 @@ final class BrowserEngine: NSObject {
             if remaining <= .zero { return .timedOut }
             // Wake on the next navigation event or after 500 ms.
             let wait = min(remaining, .milliseconds(500))
-            let event = await Self.next(&iterator, within: wait)
-            if case .finished = event { navigationFinished = true }
+            let timer = Task {
+                try await Task.sleep(for: wait)
+                wake.yield(nil)
+            }
+            let event = await iterator.next()
+            timer.cancel()
+            if case .finished?? = event { navigationFinished = true }
         }
         return .timedOut
-    }
-
-    private static func next(_ iterator: inout AsyncStream<NavigationEvent>.Iterator,
-                             within duration: Duration) async -> NavigationEvent? {
-        // Polling a single iterator with a timeout: race a sleep against `next()` by moving the
-        // iterator into a task and back.
-        let box = IteratorBox(iterator)
-        let result: NavigationEvent? = await withTaskGroup(of: NavigationEvent?.self) { group in
-            group.addTask { await box.next() }
-            group.addTask { try? await Task.sleep(for: duration); return nil }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
-        iterator = box.iterator
-        return result
     }
 
     // MARK: Dialogs
@@ -580,13 +581,6 @@ private final class FrameMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// Lets an `AsyncStream` iterator be used from a child task and handed back.
-private final class IteratorBox: @unchecked Sendable {
-    var iterator: AsyncStream<NavigationEvent>.Iterator
-    init(_ iterator: AsyncStream<NavigationEvent>.Iterator) { self.iterator = iterator }
-    func next() async -> NavigationEvent? { await iterator.next() }
-}
-
 // MARK: - WKNavigationDelegate
 
 extension BrowserEngine: WKNavigationDelegate {
@@ -594,6 +588,12 @@ extension BrowserEngine: WKNavigationDelegate {
         -> WKNavigationActionPolicy {
         guard let url = navigationAction.request.url else { return .allow }
         if navigationAction.targetFrame?.isMainFrame ?? true, let reason = navigationGate?(url) {
+            events.publish(.blocked(url, reason))
+            return .cancel
+        }
+        if navigationAction.request.httpMethod == "POST",
+           [.reload, .backForward, .formResubmitted].contains(navigationAction.navigationType), let gate = resubmissionGate,
+           let reason = gate(url, webView === self.webView && navigationAction.targetFrame?.isMainFrame == true ? historyOperation ?? "" : "") {
             events.publish(.blocked(url, reason))
             return .cancel
         }
@@ -619,6 +619,10 @@ extension BrowserEngine: WKNavigationDelegate {
         recordVisit(webView.url)
         // A new main document: its frames will register again.
         frames[ObjectIdentifier(webView)] = nil
+        if let tab = webView as? OakWebView {
+            tab.secretFrames.removeAll()
+            tab.documentID = UUID()
+        }
         guard webView === self.webView else { return }
         events.publish(.committed(webView.url))
     }

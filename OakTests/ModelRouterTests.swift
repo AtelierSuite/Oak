@@ -24,8 +24,6 @@ final class MockLoopingProvider: ToolExecutingProvider, Sendable {
         self.answer = answer
     }
 
-    func isAvailable() async -> Availability { .available }
-
     func respond(to conversation: AgentConversation, tools: [ToolSpec], system: String) -> AsyncThrowingStream<ProviderEvent, Error> {
         AsyncThrowingStream { c in c.yield(.textDelta("summary")); c.yield(.turnEnded(.endTurn)); c.finish() }
     }
@@ -167,7 +165,6 @@ struct ModelRouterTests {
     }
 
     /// Compare the previous full snapshot path with the current PCC default on the same WKWebView.
-    /// Report medians for local measurements only. Host scheduling makes wall-time assertions flaky.
     @Test func pccObservationCostAndOffscreenRecovery() async throws {
         let engine = TestBrowser.make()
         let buttons = (1...800).map { "<button>Product \($0)</button>" }.joined()
@@ -192,28 +189,16 @@ struct ModelRouterTests {
         #expect(results[1].joinedText.contains("Product 100"))
         #expect(!results[1].joinedText.contains("compact: viewport only"))
 
-        let mode: PageSnapshot.Mode = provider.capabilities.prefersCompactSnapshots ? .compact : .full
-        var before: [Duration] = [], after: [Duration] = []
-        let clock = ContinuousClock()
-        for index in 0..<5 {
-            for compact in [index.isMultiple(of: 2), !index.isMultiple(of: 2)] {
-                let start = clock.now
-                _ = try await engine.observer.snapshot(mode: compact ? mode : .full, textOnly: compact)
-                let elapsed = clock.now - start
-                if compact { after.append(elapsed) } else { before.append(elapsed) }
-            }
-        }
         let oldBytes = results[1].joinedText.utf8.count
         let newBytes = initial.text.utf8.count - AgentSession.initialPagePrefix.utf8.count
         #expect(newBytes < oldBytes / 4)
-        print("Oak observation benchmark (800 buttons): full \(before.sorted()[2]), \(oldBytes) bytes; PCC default \(after.sorted()[2]), \(newBytes) bytes")
     }
 
     // MARK: Foundation Models schemas
 
     @Test func everyToolSpecConvertsToAGenerationSchema() throws {
         let registry = AgentSession().registry
-        for spec in registry.specs(for: ProviderCapabilities(supportsImages: true, contextTokens: 0, supportsEffort: false)) {
+        for spec in registry.specs(for: ProviderCapabilities(supportsImages: true, contextTokens: 0)) {
             _ = try AppleSchema.generationSchema(for: spec)
             let tool = try BridgedTool(spec: spec, executor: { _ in .text("x") })
             #expect(tool.name == spec.name)

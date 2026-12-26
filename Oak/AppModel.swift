@@ -109,7 +109,14 @@ final class AppModel {
         self.secrets = SecretVault(browser: browser, redactor: session.redactor)
         session.app = self
         session.registry.gates.append(SecretTools.gate(app: self))
-        session.registry.gates.append(Guardrails.clickGate(app: self))
+        session.registry.gates.append(Guardrails.actionGate(app: self))
+        browser.resubmissionGate = { [weak self] url, operation in
+            guard let self, self.arbiter.state == .agent else { return nil }
+            guard !operation.isEmpty else { return Guardrails.resubmissionMessage }
+            let action = Guardrails.Action("POST", input: .string(operation),
+                                           finding: .address(url.absoluteString), browser: self.browser)
+            return self.session.authorize(action) ? nil : Guardrails.resubmissionMessage
+        }
         handoff.onWaitingChanged = { [weak session] waiting in session?.setWaitingForUser(waiting) }
         browser.onAskAboutSelection = { [weak self] in self?.askAboutSelection() }
         arbiter.attach(browser)
@@ -118,10 +125,6 @@ final class AppModel {
 
     /// Overrides the router with a fixed provider (tests and fixtures).
     @ObservationIgnored var providerResolver: (@MainActor () async -> (any AgentModelProvider)?)?
-
-    func resolveProvider() async -> (any AgentModelProvider)? {
-        await providerResolver?()
-    }
 
     /// The system prompt: the stable main prompt, then the skills index as a separate block
     /// (its own cache breakpoint for Claude, #8/#12).
@@ -139,11 +142,22 @@ final class AppModel {
         session.start(prompt: SkillStore.invocationMessage(skill, arguments: arguments), skill: skill)
     }
 
+    struct SkillConflict: Equatable {
+        let url: URL
+        let name: String
+    }
+
+    /// An import waiting for the user to confirm replacing the installed skill; the Skills sheet asks.
+    var skillConflict: SkillConflict?
+
     /// Imports a skill opened with Oak ("Open in Oak", share sheet, drag and drop).
     func importSkill(from url: URL) {
         do {
-            let skill = try skills.importSkill(from: url, mode: .replace)
+            let skill = try skills.importSkill(from: url)
             session.finalAnswer = "Imported the skill **/\(skill.name)**."
+        } catch SkillError.conflict(let name) where skillConflict == nil {
+            skillConflict = SkillConflict(url: url, name: name)
+            presentedSheet = .skills
         } catch {
             skills.lastImportError = error.localizedDescription
             session.finalAnswer = "⚠️ " + error.localizedDescription
@@ -160,6 +174,8 @@ final class AppModel {
         let isBuiltin: Bool
     }
 
+    static let maxSuggestions = 6
+
     /// Autocomplete rows while the user types `/partial`.
     var slashSuggestions: [SlashSuggestion] {
         guard selectedCommand == nil, let partial = SlashCommandParser.partialCommand(promptText) else { return [] }
@@ -174,7 +190,7 @@ final class AppModel {
             if let score = SlashCommandParser.fuzzyScore(partial, in: s.name) { scored.append((s, score)) }
         }
         scored.sort { a, b in a.1 == b.1 ? a.0.name < b.0.name : a.1 < b.1 }
-        return scored.map { $0.0 }
+        return scored.prefix(Self.maxSuggestions).map { $0.0 }
     }
 
     func chooseSuggestion(_ s: SlashSuggestion) {
@@ -251,7 +267,7 @@ final class AppModel {
             session.finalAnswer = nil
             promptIsFocused = false
             omniboxEditing = false
-            Task { _ = try? await browser.navigate(to: url.absoluteString) }
+            Task { await openTypedAddress(url, typed: text) }
             return
         }
         let command: SlashCommand
@@ -282,6 +298,19 @@ final class AppModel {
         }
         promptText = ""
         selectedCommand = nil
+    }
+
+    /// Loads a typed address; if it fails, says why and puts the address back for editing.
+    private func openTypedAddress(_ url: URL, typed: String) async {
+        let tab = browser.webView
+        do {
+            // Longer than WebKit's own 60 s request timeout, so that failure is reported too.
+            try await browser.navigate(to: url.absoluteString, timeout: 90)
+        } catch BrowserError.navigationFailed(let reason) {
+            guard browser.webView === tab, !session.isRunning else { return }
+            if promptText.isEmpty, selectedCommand == nil { promptText = typed }
+            promptError = String(localized: "Couldn't open \(url.host() ?? typed): \(reason)")
+        } catch {}
     }
 
     /// Prepares the prompt bar for a follow-up question in the current conversation.

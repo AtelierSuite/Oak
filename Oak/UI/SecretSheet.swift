@@ -35,11 +35,9 @@ struct SecretSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(send)
                 .accessibilityIdentifier("secretField")
-                #if os(iOS)
-                .textContentType(contentType)
-                .keyboardType(request.kind == .otp || request.kind == .pin ? .numberPad : .default)
-                #else
                 .textContentType(request.kind == .otp ? .oneTimeCode : .password)
+                #if os(iOS)
+                .keyboardType(request.kind == .otp || request.kind == .pin ? .numberPad : .default)
                 #endif
             Text("Oak fills this in for you. The AI model never sees it.")
                 .font(.footnote)
@@ -89,15 +87,6 @@ struct SecretSheet: View {
         case .other: "Secret"
         }
     }
-
-    #if os(iOS)
-    private var contentType: UITextContentType {
-        switch request.kind {
-        case .otp: .oneTimeCode
-        default: .password
-        }
-    }
-    #endif
 }
 
 #if os(macOS)

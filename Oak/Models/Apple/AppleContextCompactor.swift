@@ -16,7 +16,7 @@ nonisolated struct AppleContextCompactor: Sendable {
     /// One item of task history, oldest first.
     enum Entry: Sendable, Hashable {
         case step(Step)
-        /// An app instruction or a follow-up from the user. Always kept.
+        /// An app instruction or a follow-up from the user. Placed before any step.
         case note(String)
     }
 
@@ -93,33 +93,36 @@ nonisolated struct AppleContextCompactor: Sendable {
         let omittedLineTokens = Self.estimateTokens(Self.omittedLine(9999))
         var remaining = max(budget - fixed - omittedLineTokens, 0)
 
+        // Notes first, in full when they fit, but leaving a third of the room for steps.
+        var lines: [(index: Int, text: String)] = []
+        var noteRoom = remaining * 2 / 3
+        for (index, entry) in history.enumerated().reversed() {
+            guard case .note(let text) = entry else { continue }
+            let candidates = [text.count, 400, 120].map { Self.noteLine(text, limit: $0) }
+            guard let line = candidates.first(where: { Self.estimateTokens($0) + 1 <= noteRoom }) else { continue }
+            lines.append((index, line))
+            noteRoom -= Self.estimateTokens(line) + 1
+            remaining -= Self.estimateTokens(line) + 1
+        }
+
         // Newest first: the latest step gets the most room, older ones less, then none.
-        var lines: [String] = []
         var rank = 0
         var omitted = 0
         var full = true
-        for entry in history.reversed() {
-            guard full else {
-                if case .step = entry { omitted += 1 }
-                continue
-            }
-            let candidates: [String]
-            switch entry {
-            case .note(let text):
-                candidates = [Self.noteLine(text, limit: 400), Self.noteLine(text, limit: 120)]
-            case .step(let step):
-                candidates = Self.stepLines(step, rank: rank, budgetChars: remaining * 3)
-                rank += 1
-            }
+        for (index, entry) in history.enumerated().reversed() {
+            guard case .step(let step) = entry else { continue }
+            guard full else { omitted += 1; continue }
+            let candidates = Self.stepLines(step, rank: rank, budgetChars: remaining * 3)
+            rank += 1
             if let line = candidates.first(where: { Self.estimateTokens($0) + 1 <= remaining }) {
-                lines.append(line)
+                lines.append((index, line))
                 remaining -= Self.estimateTokens(line) + 1
             } else {
                 full = false
-                if case .step = entry { omitted += 1 }
+                omitted += 1
             }
         }
-        var body = lines.reversed().joined(separator: "\n")
+        var body = lines.sorted { $0.index < $1.index }.map(\.text).joined(separator: "\n")
         if omitted > 0 {
             body = Self.omittedLine(omitted) + "\n" + body
         }
@@ -201,8 +204,6 @@ actor AppleContextLedger {
         usedTokens += tokens
         stepsThisSession += 1
     }
-
-    func addUsed(_ tokens: Int) { usedTokens += tokens }
 }
 
 nonisolated enum AppleCompaction {

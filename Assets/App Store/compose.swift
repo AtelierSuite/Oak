@@ -355,24 +355,8 @@ func drawiPadShot(copy: Copy, text: TextSet, band: CGFloat, raw: NSImage, canvas
     text.draw(copy, between: canvasSize.height, and: deviceTop, canvasWidth: canvasSize.width)
 }
 
-// A sheet captured apart from its window: <shot>-sheet.png, with its top-left offset in points in <shot>-sheet.txt.
-struct Sheet {
-    let image: NSImage
-    let offset: NSPoint
-
-    init?(shot: String, in directory: URL) {
-        guard let image = NSImage(contentsOf: directory.appendingPathComponent("\(shot)-sheet.png")),
-              let text = try? String(contentsOf: directory.appendingPathComponent("\(shot)-sheet.txt"), encoding: .utf8)
-        else { return nil }
-        let numbers = text.split(whereSeparator: \.isWhitespace).compactMap { Double($0) }
-        guard numbers.count == 2 else { return nil }
-        self.image = image
-        offset = NSPoint(x: numbers[0], y: numbers[1])
-    }
-}
-
 // Text is placed against the window's frame, not its shadow, and drawn last so the shadow never covers it.
-func drawMac(copy: Copy, text: TextSet, band: CGFloat, raw: NSImage, sheet: Sheet?, canvasSize: NSSize) {
+func drawMac(copy: Copy, text: TextSet, band: CGFloat, raw: NSImage, canvasSize: NSSize) {
     let bottomMargin: CGFloat = 100
     let windowHeight = canvasSize.height - band - bottomMargin
     let scale = windowHeight / raw.size.height
@@ -383,18 +367,6 @@ func drawMac(copy: Copy, text: TextSet, band: CGFloat, raw: NSImage, sheet: Shee
     )
     withShadow(radius: 70, offset: 30, opacity: 0.4) { raw.draw(in: windowRect) }
 
-    if let sheet {
-        let pixelScale = windowRect.width / CGFloat(cgImage(of: raw).width)
-        let pointScale = windowRect.width / (CGFloat(cgImage(of: raw).width) / 2)
-        let sheetCG = cgImage(of: sheet.image)
-        let size = NSSize(width: CGFloat(sheetCG.width) * pixelScale, height: CGFloat(sheetCG.height) * pixelScale)
-        let rect = NSRect(
-            x: windowRect.minX + sheet.offset.x * pointScale,
-            y: windowRect.maxY - sheet.offset.y * pointScale - size.height,
-            width: size.width, height: size.height
-        )
-        withShadow(radius: 40, offset: 16, opacity: 0.35) { sheet.image.draw(in: rect) }
-    }
     text.draw(copy, between: canvasSize.height, and: windowRect.maxY, canvasWidth: canvasSize.width)
 }
 
@@ -416,9 +388,7 @@ func compose(_ shot: Screenshot, language: String, device: Device, text: TextSet
     switch device {
     case .iPhone, .iPhone63: drawiPhone(copy: copy, text: text, band: band, raw: raw, canvasSize: canvasSize)
     case .iPad: drawiPadShot(copy: copy, text: text, band: band, raw: raw, canvasSize: canvasSize)
-    case .mac:
-        let sheet = Sheet(shot: shot.name, in: device.rawDir(language))
-        drawMac(copy: copy, text: text, band: band, raw: raw, sheet: sheet, canvasSize: canvasSize)
+    case .mac: drawMac(copy: copy, text: text, band: band, raw: raw, canvasSize: canvasSize)
     }
     image.unlockFocus()
     return write(image, canvasSize: canvasSize, shot: shot, language: language, device: device)

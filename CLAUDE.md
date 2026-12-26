@@ -41,9 +41,9 @@ examples/skills sample skills
 
 ## Testing rules
 
-- Unit tests run on the dedicated **"Oak iPhone"** simulator (iOS 27.x):
-  `xcodebuild -scheme Oak -destination 'platform=iOS Simulator,name=Oak iPhone' test -only-testing:OakTests`.
-  Never use or modify any other simulator, and shut it down after a session.
+- Run unit tests on an idle existing iPhone simulator (iOS 27.x):
+  `xcodebuild -scheme Oak -destination 'platform=iOS Simulator,id=<UDID>' -parallel-testing-enabled NO test -only-testing:OakTests`.
+  Shut down only the simulator you booted for the session.
 - macOS: build on the host, run and test **only inside the Parallels macOS VM** (not on the host Mac).
 - Never call the real Claude API from tests or scripts without the user's explicit key and approval.
   Use `MockProvider` and recorded SSE fixtures.

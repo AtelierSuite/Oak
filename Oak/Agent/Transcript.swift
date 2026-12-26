@@ -40,7 +40,6 @@ final class Transcript {
         steps.append(TranscriptStep(kind, provider: provider))
     }
 
-    /// Updates the result of the most recent call to `name` that has no result yet.
     func completeToolCall(index: Int, result: String, isError: Bool) {
         guard steps.indices.contains(index),
               case .toolCall(let name, let input, _, _) = steps[index].kind else { return }

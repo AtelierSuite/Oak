@@ -29,6 +29,18 @@ struct SkillParserTests {
         #expect(p.allowedDomains == ["x.com", "y.com"])
     }
 
+    @Test func readsBlockScalarDescriptions() throws {
+        func description(_ yaml: String) throws -> String {
+            let p = try SkillParser.parse("---\nname: a1\n\(yaml)\narguments: x\n---\nbody")
+            #expect(p.argumentsHint == "x")
+            return p.description
+        }
+        #expect(try description("description: >-\n  Compares prices: finds the\n  cheapest one # not a comment\n\n  Then stops.")
+                == "Compares prices: finds the cheapest one # not a comment\nThen stops.")
+        #expect(try description("description: |\n    One\n      Two\n") == "One\n  Two")
+        #expect(throws: SkillError.missingField("description")) { _ = try description("description: >") }
+    }
+
     @Test func rejectsMissingFrontmatter() {
         #expect(throws: SkillError.missingFrontmatter) { _ = try SkillParser.parse("# Just markdown") }
         #expect(throws: SkillError.missingField("description")) { _ = try SkillParser.parse("---\nname: ok\n---\n") }
@@ -44,13 +56,12 @@ struct SkillParserTests {
         }
     }
 
-    @Test func sampleSkillParses() throws {
-        // examples/skills/hello-oak/SKILL.md (copied at test time by path).
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "examples/skills/hello-oak/SKILL.md")
-        if let text = try? String(contentsOf: url, encoding: .utf8) {
-            #expect(try SkillParser.parse(text).name == "hello-oak")
-        }
+    static let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: repoRoot.path), "needs the source tree"))
+    func sampleSkillParses() throws {
+        let text = try String(contentsOf: Self.repoRoot.appending(path: "examples/skills/hello-oak/SKILL.md"), encoding: .utf8)
+        #expect(try SkillParser.parse(text).name == "hello-oak")
     }
 }
 
@@ -123,6 +134,33 @@ struct SkillStoreTests {
         #expect(store.skill(named: "renamed") == nil)
     }
 
+    @Test func aFailedReplaceKeepsTheInstalledSkill() throws {
+        let store = makeStore()
+        try store.install(files: md("dup", "Mine"), sourceFilename: nil)
+        var bad = md("dup", "Theirs")
+        bad["../evil.js"] = Data("x".utf8)
+        #expect(throws: SkillError.unsafePath("../evil.js")) { try store.install(files: bad, sourceFilename: nil, mode: .replace) }
+        #expect(store.skill(named: "dup")?.description == "Mine")
+        #expect(store.skillMarkdown("dup")?.contains("Mine") == true)
+        #expect(try store.file("dup", path: "helper.js") == "return 1;")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: store.root.path).sorted() == ["dup", "index.json"])
+        #expect(!FileManager.default.fileExists(atPath: store.root.deletingLastPathComponent().appending(path: "evil.js").path))
+    }
+
+    @Test func openingAFileAsksBeforeReplacing() throws {
+        let store = makeStore()
+        try store.install(files: md("dup", "Mine"), sourceFilename: nil)
+        let app = AppModel(settings: SettingsStore(defaults: UserDefaults(suiteName: "oak-sk-\(UUID().uuidString)")!),
+                           browser: BrowserEngine(dataStore: .nonPersistent()), skills: store)
+        let file = FileManager.default.temporaryDirectory.appending(path: "dup-\(UUID().uuidString).md")
+        try Data("---\nname: dup\ndescription: Theirs\n---\nx".utf8).write(to: file)
+        app.importSkill(from: file)
+        #expect(store.skill(named: "dup")?.description == "Mine")
+        #expect(app.skillConflict == AppModel.SkillConflict(url: file, name: "dup"))
+        #expect(app.presentedSheet == .skills)
+        #expect(app.session.finalAnswer == nil)
+    }
+
     @Test func importsFromDisk() throws {
         let store = makeStore()
         let dir = FileManager.default.temporaryDirectory.appending(path: "src-\(UUID().uuidString)")
@@ -171,7 +209,6 @@ struct SkillStoreTests {
         app.runSkill("greet", arguments: "Ada")
         await app.session.waitUntilFinished()
         #expect(mock.requests.first?.conversation.messages.first?.text == "<skill name=\"greet\">\nStep 1.\n</skill>\n\nArguments: Ada")
-        #expect(app.session.activeSkill?.name == "greet")
     }
 
     @Test func exampleSkillsParseAndInstall() throws {
