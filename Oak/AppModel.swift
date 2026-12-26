@@ -175,6 +175,8 @@ final class AppModel {
         let isBuiltin: Bool
     }
 
+    static let maxSuggestions = 6
+
     /// Autocomplete rows while the user types `/partial`.
     var slashSuggestions: [SlashSuggestion] {
         guard selectedCommand == nil, let partial = SlashCommandParser.partialCommand(promptText) else { return [] }
@@ -189,7 +191,7 @@ final class AppModel {
             if let score = SlashCommandParser.fuzzyScore(partial, in: s.name) { scored.append((s, score)) }
         }
         scored.sort { a, b in a.1 == b.1 ? a.0.name < b.0.name : a.1 < b.1 }
-        return scored.map { $0.0 }
+        return scored.prefix(Self.maxSuggestions).map { $0.0 }
     }
 
     func chooseSuggestion(_ s: SlashSuggestion) {

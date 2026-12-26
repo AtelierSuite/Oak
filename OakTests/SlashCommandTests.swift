@@ -54,6 +54,15 @@ struct PromptRoutingTests {
         #expect(app.selectedCommand == nil)
     }
 
+    @Test func suggestionsStopAtTheRowsShown() throws {
+        let (app, _) = try makeApp()
+        for i in 0..<8 {
+            try app.skills.install(files: ["SKILL.md": Data("---\nname: skill-\(i)\ndescription: d\n---\n".utf8)], sourceFilename: nil)
+        }
+        app.promptText = "/"
+        #expect(app.slashSuggestions.count == AppModel.maxSuggestions)
+    }
+
     @Test func typingTheFullCommandMakesAChip() throws {
         let (app, _) = try makeApp()
         app.promptText = "/greet "
