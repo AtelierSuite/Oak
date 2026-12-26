@@ -25,7 +25,9 @@ final class AppStoreScreenshots: XCTestCase {
     }
 
     func testScreens() throws {
+        #if os(iOS)
         XCUIDevice.shared.orientation = .portrait
+        #endif
         for shot in Self.shots where only.isEmpty || only.contains(shot) {
             launch(shot)
             stage(shot)
