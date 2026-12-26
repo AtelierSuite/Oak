@@ -615,6 +615,7 @@ extension BrowserEngine: WKNavigationDelegate {
         recordVisit(webView.url)
         // A new main document: its frames will register again.
         frames[ObjectIdentifier(webView)] = nil
+        (webView as? OakWebView)?.secretFrames.removeAll()
         guard webView === self.webView else { return }
         events.publish(.committed(webView.url))
     }

@@ -55,6 +55,9 @@ final class SecretVault {
             throw InputError.failed("The page changed while you were entering the secret; nothing was filled.")
         }
         let value = String(decoding: secret, as: UTF8.self)
+        if let frame = JSBridge.splitFrameRef(ref)?.frame {
+            browser.webView.secretFrames.insert(frame)
+        }
         let result = try await browser.bridge.callHelper("fillSecret", [
             .string(ref), .string(value), submitRef.map(JSONValue.string) ?? .null, .string(host),
         ], timeout: 15)
@@ -139,7 +142,19 @@ enum SecretTools {
             let unavailable = "Blocked because Oak could not check the page for filled secrets."
             let guardInfo: JSONValue
             do {
-                let ref = call.input.string("ref").map(JSONValue.string) ?? .null
+                if call.name == "screenshot" {
+                    let browser = app.browser
+                    let tab = browser.webView
+                    let frames = tab.secretFrames.union(browser.isolatedFrames.map(\.id))
+                    for id in frames {
+                        let info = try await browser.bridge.callHelper("secretGuard", [.null], frame: id, timeout: 5)
+                        guard let visible = info["visibleNonPassword"]?.boolValue else { return unavailable }
+                        if visible { return "blocked: a filled code or PIN is visible; scroll it off-screen or use snapshot" }
+                    }
+                    guard tab === browser.webView,
+                          frames == tab.secretFrames.union(browser.isolatedFrames.map(\.id)) else { return unavailable }
+                }
+                let ref = call.name == "screenshot" ? JSONValue.null : call.input.string("ref").map(JSONValue.string) ?? .null
                 guardInfo = try await app.browser.bridge.callHelper("secretGuard", [ref], timeout: 5)
             } catch let error as JSBridgeError {
                 // Don't forward arbitrary JavaScript exception text from a secret check.
