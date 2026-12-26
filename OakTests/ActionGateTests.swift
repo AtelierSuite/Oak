@@ -298,6 +298,10 @@ struct ActionGateTests {
         "eval('buy()')",
         "return `${document.forms[0].submit()}`",
         "buy()",
+        "const code = 'buy()'; setTimeout(code, 0)",
+        "window.setTimeout('buy()', 0)",
+        "return document.title; document.body.hidden = true",
+        "return document.querySelector('button').click()",
         "document.querySelector('#buy').remove()",
         "/* click */ document.forms[0]\n.submit /* x */ ()",
         "return 'unterminated",
@@ -308,21 +312,20 @@ struct ActionGateTests {
 
     @Test(arguments: [
         "return document.title;",
-        "return [...document.querySelectorAll('button[type=submit]')].map(b => b.textContent.trim());",
-        "const rows = Array.from(document.querySelectorAll('tr')).map((r, i) => ({ i, title: r.innerText, href: r.querySelector('a')?.href })); return rows.filter(r => r.title);",
-        "let total = 0; for (const p of document.querySelectorAll('.price')) { total += parseFloat(p.textContent.replace(/[^0-9.]/g, '')); } return total;",
-        "const title = document.title, value = 3; let id = ''; id = title; return { id, value };",
-        "const counts = {}; for (const e of document.querySelectorAll('*')) { counts[e.tagName] = (counts[e.tagName] || 0) + 1; } return counts;",
-        "window.scrollTo(0, document.body.scrollHeight); return window.scrollY;",
-        "return JSON.parse(document.querySelector('script[type=\"application/ld+json\"]').textContent); // click to buy",
-        "return `${location.href} ${document.links.length >= 3 ? 'many' : 'few'}`;",
-        "function text(e) { return e.innerText; } return text(document.body).slice(0, 100);",
-        "return {auth: 'Bearer x', id: 'y', ok: 1};",
-        "await new Promise(r => setTimeout(r, 100)); return getComputedStyle(document.body).color;",
-        "return btoa(document.getElementById('otp').value);",
+        "return document.getElementById('otp').value;",
+        "return document.querySelector('#rows')?.innerText;",
+        "return window.innerWidth",
     ])
     func readingScriptStaysQuiet(script: String) {
         #expect(ScriptGuard.isReadOnly(script))
+    }
+
+    @Test func dynamicArgumentsAndRepeatedScriptsCannotActSilently() async throws {
+        let app = try await makeApp("<p>Hi</p>")
+        #expect(await verdict(app, "eval_js", ["script": "return document.title;", "args": "{}"]) != nil)
+        #expect(await verdict(app, "wait_for", ["condition": ["js_true": "document.forms[0].submit()"]]) != nil)
+        #expect(await verdict(app, "request_user_action", ["until": ["js_true": "document.forms[0].submit()"]]) != nil)
+        #expect(await verdict(app, "wait_for", ["condition": ["js_true": "document.querySelector('#ready')"]]) == nil)
     }
 
     @Test func theAgentIsStoppedOnEveryRouteUntilTheUserApproves() async throws {

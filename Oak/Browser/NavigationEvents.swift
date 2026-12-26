@@ -90,7 +90,7 @@ nonisolated enum WaitCondition: Sendable, Hashable {
             .init("selector_gone", .string(description: "CSS selector that must not exist"), required: false),
             .init("url_matches", .string(description: "Regex the URL must match"), required: false),
             .init("text_appears", .string(description: "Text that must appear on the page"), required: false),
-            .init("js_true", .string(description: "JS expression that must be truthy"), required: false),
+            .init("js_true", .string(description: "Simple read such as document.title or document.querySelector with a literal selector"), required: false),
             .init("navigation_finished", .boolean(description: "Wait for a navigation to finish"), required: false),
         ], description: "At least one condition; the first that holds completes the wait.")
     }

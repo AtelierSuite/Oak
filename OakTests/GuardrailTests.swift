@@ -127,10 +127,11 @@ struct GuardrailTests {
 
     @Test func evalJSRedactsTokens() async throws {
         let mock = MockProvider(steps: [
-            MockProvider.tool("eval_js", ["script": "return {auth: 'Bearer abcDEF1234567890xyz', id: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln', ok: 1};"]),
+            MockProvider.tool("eval_js", ["script": "return document.title;"]),
             MockProvider.answer("x"),
         ])
         let app = try await makeApp(mock)
+        try await app.browser.loadHTML("<title>Bearer abcDEF1234567890xyz eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln</title>", baseURL: Fixtures.baseURL)
         app.session.start(prompt: "x")
         await app.session.waitUntilFinished()
         let r = mock.requests[1].conversation.messages.last!.toolResults[0].joinedText

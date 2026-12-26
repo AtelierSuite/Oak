@@ -81,6 +81,11 @@ enum Guardrails {
         { [weak app] call, _ in
             guard let app else { return nil }
             do {
+                if ["wait_for", "request_user_action"].contains(call.name),
+                   let expression = call.input[call.name == "wait_for" ? "condition" : "until"]?.string("js_true"),
+                   !ScriptGuard.isReadExpression(expression) {
+                    return "Use a selector, text or URL condition. Arbitrary JavaScript cannot run repeatedly."
+                }
                 guard let finding = try await finding(for: call, app: app) else { return nil }
                 if call.name == "dialog", app.session.consumeDialogFollowUp() { return nil }
                 return app.session.consumeApproval() ? nil : finding.message
@@ -101,7 +106,7 @@ enum Guardrails {
                 : needsConfirmation(url: url, requireConfirmation: strict) ? .address(url) : nil
         case "eval_js":
             guard let script = input.string("script") else { return nil }
-            return ScriptGuard.isReadOnly(script) ? nil : .unclear
+            return input["args"] == nil && ScriptGuard.isReadOnly(script) ? nil : .unclear
         case "dialog":
             guard input.string("action") == "accept", let dialog = browser.pendingDialog, dialog.kind != .alert else { return nil }
             if needsConfirmation(name: dialog.message, requireConfirmation: strict) { return .named(JSBridge.truncate(dialog.message, limit: 120)) }

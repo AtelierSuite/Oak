@@ -311,7 +311,7 @@ enum BrowserTools {
 
     static let evalJS = ClosureTool(ToolSpec(
         name: "eval_js",
-        description: "Run JavaScript as the body of an async function in an isolated world (shares the DOM, not page globals). `args` become local variables. Return a JSON-serializable value. For reading and scrolling only: scripts that click, submit, send requests or change the page need confirm_action, so use the action tools for those.",
+        description: "Run JavaScript as the body of an async function in an isolated world (shares the DOM, not page globals). `args` become local variables. Return a JSON-serializable value. Simple reads like return document.title; need no approval. Other scripts and arguments require confirmation. Prefer snapshot, extract and scroll.",
         inputSchema: .object(properties: [
             .init("script", .string(description: "Function body, e.g. return document.title;")),
             .init("args", .string(description: "Optional JSON object whose keys become local variables, e.g. {\"q\": \"shoes\"}"), required: false),
