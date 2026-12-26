@@ -167,6 +167,21 @@ struct SecretLeakTests {
         #expect(try await app.browser.bridge.evaluate("return document.getElementById('pw').value;") == "")
     }
 
+    @Test func fillsOnAHostWithAPort() async throws {
+        let app = AppModel(settings: SettingsStore(defaults: UserDefaults(suiteName: "oak-s-\(UUID().uuidString)")!),
+                           browser: TestBrowser.make())
+        try await app.browser.loadHTML(try Fixtures.html("login"), baseURL: URL(string: "https://nas.local:8443/")!)
+        app.secrets.taskHost = "nas.local"
+        let pw = try await app.browser.bridge.evaluate("return window.__oak.refFor(document.getElementById('pw'));").stringValue!
+        Task { @MainActor in
+            for _ in 0..<200 where app.secrets.pending == nil { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(app.secrets.pending?.host == "nas.local:8443")
+            #expect(app.secrets.pending?.taskHost == nil, "same site as the task")
+            app.secrets.answer("hunter2")
+        }
+        #expect(try await app.secrets.request(label: "pw", kind: .password, ref: pw, submitRef: nil) == .filled(submitted: false))
+    }
+
     @Test func fillAndSubmitInOneStep() async throws {
         let app = AppModel(settings: SettingsStore(defaults: UserDefaults(suiteName: "oak-s-\(UUID().uuidString)")!),
                            browser: TestBrowser.make())

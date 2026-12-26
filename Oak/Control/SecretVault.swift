@@ -42,15 +42,16 @@ final class SecretVault {
         guard info["ok"]?.boolValue == true, let host = info["host"]?.stringValue else {
             throw InputError.failed(info["error"]?.stringValue ?? "Can't fill \(ref)")
         }
-        let warnHost = taskHost.flatMap { $0.isEmpty || $0 == host ? nil : $0 }
+        let warnHost = taskHost.flatMap { $0.isEmpty || $0 == info["hostname"]?.stringValue ? nil : $0 }
         guard var secret = await ask(Request(label: label, kind: kind, host: host, taskHost: warnHost)) else {
             return .cancelled
         }
         defer { Self.zero(&secret) }
         // Register for redaction before the value touches the page.
         redactor.add(secret: secret)
-        // Navigation race: the page must still be on the host shown in the sheet.
-        guard browser.url?.host() == host || browser.url?.host() == nil else {
+        // Navigation race: the field's frame must still be on the host shown in the sheet.
+        let current = try? await browser.bridge.callHelper("secretTargetInfo", [.string(ref)])
+        guard current?["host"]?.stringValue == host else {
             throw InputError.failed("The page changed while you were entering the secret; nothing was filled.")
         }
         let value = String(decoding: secret, as: UTF8.self)

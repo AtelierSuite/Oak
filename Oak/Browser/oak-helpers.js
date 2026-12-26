@@ -1143,7 +1143,7 @@
     if (!el) { return { ok: false, error: "No element with ref " + ref + " (take a new snapshot)" }; }
     const editable = editableOf(el);
     if (!editable || editable.isContentEditable) { return { ok: false, error: "Element " + ref + " is not a text input" }; }
-    return { ok: true, host: location.host, type: (editable.getAttribute("type") || "text").toLowerCase() };
+    return { ok: true, host: location.host, hostname: location.hostname, type: (editable.getAttribute("type") || "text").toLowerCase() };
   }
 
   function fillSecret(ref, secret, submitRef, expectedHost) {

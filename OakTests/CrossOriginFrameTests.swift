@@ -69,6 +69,24 @@ struct CrossOriginFrameTests {
         #expect(try await status(engine) == "Paid by Ada (Yearly)")
     }
 
+    @Test func aSecretFillsAFieldInTheFrame() async throws {
+        let engine = try await load()
+        let app = AppModel(browser: engine)
+        app.secrets.taskHost = "fixtures"
+        let snap = try await engine.observer.snapshot(mode: .full)
+        let holder = try #require(snap.elements.first { $0.name == "Cardholder" }?.ref)
+        Task { @MainActor in
+            for _ in 0..<200 where app.secrets.pending == nil { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(app.secrets.pending?.host == "payments")
+            #expect(app.secrets.pending?.taskHost == "fixtures")
+            app.secrets.answer("hunter2")
+        }
+        let outcome = try await app.secrets.request(label: "Card", kind: .other, ref: holder, submitRef: nil)
+        #expect(outcome == .filled(submitted: false))
+        let id = try #require(engine.isolatedFrames.first?.id)
+        #expect(try await engine.bridge.evaluate("return document.getElementById('holder').value;", frame: id) == "hunter2")
+    }
+
     @Test func readTextIncludesFrameText() async throws {
         let engine = try await load()
         let text = try await engine.observer.readText().text
