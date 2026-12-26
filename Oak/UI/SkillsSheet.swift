@@ -202,7 +202,7 @@ private struct EmptySkillsView: View {
 private struct SkillDetailView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    let name: String
+    @State var name: String
     @State private var renaming = false
     @State private var newName = ""
     @State private var renameError: String?
@@ -251,7 +251,7 @@ private struct SkillDetailView: View {
             .alert("Rename skill", isPresented: $renaming) {
                 TextField("Name", text: $newName)
                 Button("Rename") {
-                    do { try app.skills.rename(skill.name, to: newName) } catch { renameError = error.localizedDescription }
+                    do { try app.skills.rename(skill.name, to: newName); name = newName } catch { renameError = error.localizedDescription }
                 }
                 Button(role: .cancel) {}
             }
