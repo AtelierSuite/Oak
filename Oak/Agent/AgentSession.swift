@@ -93,6 +93,8 @@ final class AgentSession {
     @ObservationIgnored private var isContinuingTask = false
     @ObservationIgnored private var currentTaskPrompt: String?
     @ObservationIgnored private var userDisplayPrompt: String?
+    /// `currentTaskPrompt` as the user typed it ("/name args" for a skill).
+    @ObservationIgnored private var currentDisplayPrompt: String?
     @ObservationIgnored private var pendingSelectedText: String?
     /// Set when the user steers an internal-loop provider, so it stops at the next tool call
     /// and the message can be added to the conversation.
@@ -136,6 +138,7 @@ final class AgentSession {
         pendingSteering = []
         steerRequested = false
         let displayPrompt = skill.map { "/\($0.name)" + (prompt.contains("Arguments: ") ? " " + (prompt.components(separatedBy: "Arguments: ").last ?? "") : "") } ?? prompt
+        currentDisplayPrompt = displayPrompt
         if !continuing || userDisplayPrompt == nil { userDisplayPrompt = displayPrompt }
         transcript.append(.userPrompt(displayPrompt))
         finalAnswer = nil
@@ -574,7 +577,7 @@ final class AgentSession {
         stagedResultPage = ResultPage(
             title: redactor.redact(title),
             markdown: redactor.redact(markdown),
-            prompt: currentTaskPrompt.map { redactor.redact($0) }
+            prompt: currentDisplayPrompt.map { redactor.redact($0) }
         )
     }
 
