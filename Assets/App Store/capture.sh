@@ -12,8 +12,6 @@ SCHEME=Oak
 BUNDLE_ID=com.tsubuzaki.Oak
 UI_TESTS=OakUITests
 DERIVED_DATA=${DERIVED_DATA:-/tmp/OakScreenshotsDD}
-# Matches the 9:41 status bar, so file dates in the app read the same morning.
-FILE_TIME=${FILE_TIME:-$(date +%Y%m%d)0915}
 LANGUAGES=($@)
 (( $# )) || LANGUAGES=(en ja)
 
@@ -93,7 +91,7 @@ run_test_once() {
 # MARK: - Capture
 
 capture() {
-  local device=$1 udid=$(simulator $1) language samples documents raw_dir
+  local device=$1 udid=$(simulator $1) language raw_dir
   for language in $LANGUAGES; do
     raw_dir="$SCRIPT_DIR/Raw/$device/$language"
     mkdir -p "$raw_dir"
@@ -103,15 +101,6 @@ capture() {
     xcrun simctl terminate $udid $BUNDLE_ID 2>/dev/null || true
     xcrun simctl uninstall $udid $BUNDLE_ID 2>/dev/null || true
     xcrun simctl install $udid $APP
-
-    if [[ -x $SCRIPT_DIR/samples.sh ]]; then
-      samples=$("$SCRIPT_DIR/samples.sh" $device $language)
-      documents="$(xcrun simctl get_app_container $udid $BUNDLE_ID data)/Documents"
-      mkdir -p "$documents"
-      cp -cR "$samples/"* "$documents/"
-      rm -rf "$samples"
-      touch -t $FILE_TIME "$documents/"*
-    fi
 
     run_test $udid $language "$raw_dir"
     echo "captured $device/$language"
