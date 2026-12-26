@@ -1,28 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%@ To use Claude instead, choose it as the model in Settings." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 代わりに Claude を使うには、設定でモデルとして選択してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 如需改用 Claude，请在设置中将其选为模型。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 如需改用 Claude，請在設定中將其選為模型。"
-          }
-        }
-      }
-    },
     "%@ in · %@ out" : {
       "localizations" : {
         "en" : {
@@ -47,6 +25,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "輸入 %1$@ · 輸出 %2$@"
+          }
+        }
+      }
+    },
+    "%@ To use Claude or OpenAI instead, choose it as the model in Settings." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 代わりに Claude または OpenAI を使うには、設定でモデルとして選択してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 如需改用 Claude 或 OpenAI，请在设置中将其选为模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 如需改用 Claude 或 OpenAI，請在設定中將其選為模型。"
           }
         }
       }
@@ -363,6 +363,28 @@
         }
       }
     },
+    "Add an OpenAI API key in Settings." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定で OpenAI の API キーを追加してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在设置中添加 OpenAI API 密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在設定中加入 OpenAI API 金鑰。"
+          }
+        }
+      }
+    },
     "API key" : {
       "localizations" : {
         "ja" : {
@@ -425,28 +447,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請在下方加入 API 金鑰。"
-          }
-        }
-      }
-    },
-    "Add header" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ヘッダを追加"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加标头"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加入標頭"
           }
         }
       }
@@ -1114,6 +1114,28 @@
         }
       }
     },
+    "Collecting rows…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "行を集めています…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在收集行…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在收集列…"
+          }
+        }
+      }
+    },
     "Compacted the task history to fit Private Cloud Compute's context window." : {
       "localizations" : {
         "ja" : {
@@ -1312,6 +1334,28 @@
         }
       }
     },
+    "Couldn't open %@: %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ を開けませんでした: %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开 %1$@：%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法打開 %1$@：%2$@"
+          }
+        }
+      }
+    },
     "Couldn't rename" : {
       "localizations" : {
         "ja" : {
@@ -1330,28 +1374,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法重新命名"
-          }
-        }
-      }
-    },
-    "Custom headers" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "カスタムヘッダ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自定义标头"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自訂標頭"
           }
         }
       }
@@ -1818,28 +1840,6 @@
         }
       }
     },
-    "Error: %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "エラー：%@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "错误：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "錯誤：%@"
-          }
-        }
-      }
-    },
     "Every task runs on this model only. Oak never switches models during a task." : {
       "localizations" : {
         "ja" : {
@@ -2012,6 +2012,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "填入"
+          }
+        }
+      }
+    },
+    "Finding elements…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要素を探しています…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在查找元素…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在尋找元素…"
           }
         }
       }
@@ -2214,24 +2236,24 @@
         }
       }
     },
-    "Header name" : {
+    "Hide All Tabs" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ヘッダ名"
+            "value" : "すべてのタブを隠す"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "标头名称"
+            "value" : "隐藏所有标签页"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "標頭名稱"
+            "value" : "隱藏所有標籤頁"
           }
         }
       }
@@ -2386,28 +2408,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在完成之前已用完步驟。"
-          }
-        }
-      }
-    },
-    "Idle" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待機中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空闲"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閒置"
           }
         }
       }
@@ -2654,28 +2654,6 @@
         }
       }
     },
-    "Max output tokens: %lld" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最大出力トークン数：%lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最大输出词元数：%lld"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最大輸出詞元數：%lld"
-          }
-        }
-      }
-    },
     "Max steps: %lld" : {
       "localizations" : {
         "ja" : {
@@ -2848,6 +2826,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新增技能"
+          }
+        }
+      }
+    },
+    "New Tab" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規タブ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增標籤頁"
           }
         }
       }
@@ -3159,50 +3159,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Oak 正在等你"
-          }
-        }
-      }
-    },
-    "Oak is working" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oak が作業中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oak 正在工作"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oak 正在工作"
-          }
-        }
-      }
-    },
-    "Oak is working, using %@" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oak が %@ で作業中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oak 正在使用 %@ 工作"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oak 正在使用 %@ 工作"
           }
         }
       }
@@ -3758,28 +3714,6 @@
         }
       }
     },
-    "Reasoning level" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "推論レベル"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "推理级别"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "推理等級"
-          }
-        }
-      }
-    },
     "Reload" : {
       "localizations" : {
         "ja" : {
@@ -3798,6 +3732,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新載入"
+          }
+        }
+      }
+    },
+    "Reload Page" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ページを再読み込み"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新载入页面"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新載入頁面"
           }
         }
       }
@@ -3978,28 +3934,6 @@
         }
       }
     },
-    "Retry refusals on a fallback model" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拒否されたら代替モデルで再試行"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "被拒绝时使用备用模型重试"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "被拒絕時使用備用模型重試"
-          }
-        }
-      }
-    },
     "Run" : {
       "localizations" : {
         "ja" : {
@@ -4084,6 +4018,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將在此任務之後執行。"
+          }
+        }
+      }
+    },
+    "Show All Tabs" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのタブを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示所有标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示所有標籤頁"
+          }
+        }
+      }
+    },
+    "Show Next Tab" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次のタブを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示下一个标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示下一個標籤頁"
+          }
+        }
+      }
+    },
+    "Show Previous Tab" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前のタブを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示上一个标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示上一個標籤頁"
           }
         }
       }
@@ -4618,6 +4618,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "技能"
+          }
+        }
+      }
+    },
+    "Skills…" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキル…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "技能…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "技能…"
           }
         }
       }
@@ -5794,28 +5816,6 @@
         }
       }
     },
-    "Waiting for you" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "あなたを待っています"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在等你"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在等你"
-          }
-        }
-      }
-    },
     "Waiting for your answer…" : {
       "localizations" : {
         "ja" : {
@@ -5926,28 +5926,6 @@
         }
       }
     },
-    "With Private Cloud Compute, tasks run on Apple's Private Cloud Compute servers. With Claude, your prompt, page snapshots, page text and screenshots for the task are sent to the Claude endpoint above. Passwords and codes you enter in Oak's secure form are never sent to any model. Cookies and site data are never sent." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Private Cloud Compute を使う場合、タスクは Apple の Private Cloud Compute サーバで実行されます。Claude を使う場合、タスクのプロンプト、ページのスナップショット、ページのテキスト、スクリーンショットが上記の Claude エンドポイントに送信されます。Oak の安全な入力フォームに入力したパスワードやコードが、モデルに送信されることはありません。Cookie やサイトデータも送信されません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 Private Cloud Compute 时，任务在 Apple 的 Private Cloud Compute 服务器上运行。使用 Claude 时，任务的提示、页面快照、页面文本和截屏会发送到上方的 Claude 端点。你在 Oak 安全表单中输入的密码和验证码绝不会发送给任何模型。Cookie 和网站数据也绝不会被发送。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 Private Cloud Compute 時，任務在 Apple 的 Private Cloud Compute 伺服器上執行。使用 Claude 時，任務的提示、頁面快照、頁面文字和截圖會傳送到上方的 Claude 端點。你在 Oak 安全表單中輸入的密碼和驗證碼絕不會傳送給任何模型。Cookie 和網站資料也絕不會被傳送。"
-          }
-        }
-      }
-    },
     "Working…" : {
       "localizations" : {
         "ja" : {
@@ -5966,28 +5944,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在工作…"
-          }
-        }
-      }
-    },
-    "X-High" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "超高"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "超高"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "超高"
           }
         }
       }

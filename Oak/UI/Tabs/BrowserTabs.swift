@@ -33,7 +33,7 @@ struct BrowserPageIdentity: TabPageIdentity {
     var label: String {
         if !title.isEmpty { return title }
         if let host = URL(string: url)?.host() { return host }
-        return "New Tab"
+        return String(localized: "New Tab")
     }
 }
 
