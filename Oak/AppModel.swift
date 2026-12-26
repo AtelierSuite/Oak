@@ -266,7 +266,7 @@ final class AppModel {
             session.finalAnswer = nil
             promptIsFocused = false
             omniboxEditing = false
-            Task { _ = try? await browser.navigate(to: url.absoluteString) }
+            Task { await openTypedAddress(url, typed: text) }
             return
         }
         let command: SlashCommand
@@ -297,6 +297,19 @@ final class AppModel {
         }
         promptText = ""
         selectedCommand = nil
+    }
+
+    /// Loads a typed address; if it fails, says why and puts the address back for editing.
+    private func openTypedAddress(_ url: URL, typed: String) async {
+        let tab = browser.webView
+        do {
+            // Longer than WebKit's own 60 s request timeout, so that failure is reported too.
+            try await browser.navigate(to: url.absoluteString, timeout: 90)
+        } catch BrowserError.navigationFailed(let reason) {
+            guard browser.webView === tab, !session.isRunning else { return }
+            if promptText.isEmpty, selectedCommand == nil { promptText = typed }
+            promptError = String(localized: "Couldn't open \(url.host() ?? typed): \(reason)")
+        } catch {}
     }
 
     /// Prepares the prompt bar for a follow-up question in the current conversation.
