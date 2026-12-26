@@ -91,7 +91,7 @@ nonisolated enum SkillParser {
         guard !reservedNames.contains(name) else { throw SkillError.reservedName(name) }
     }
 
-    // MARK: Minimal YAML (flat keys, scalars, inline and block lists)
+    // MARK: Minimal YAML (flat keys, plain and block scalars, inline and block lists)
 
     enum Value: Equatable {
         case scalar(String)
@@ -103,8 +103,10 @@ nonisolated enum SkillParser {
     static func frontmatter(_ lines: [String]) -> [String: Value] {
         var out: [String: Value] = [:]
         var currentListKey: String?
-        for raw in lines {
-            let line = stripComment(raw)
+        var index = 0
+        while index < lines.count {
+            let line = stripComment(lines[index])
+            index += 1
             if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("- "), let key = currentListKey {
@@ -123,12 +125,28 @@ nonisolated enum SkillParser {
                 currentListKey = nil
                 let inner = value.dropFirst().dropLast()
                 out[key] = .list(inner.split(separator: ",").map { unquote($0.trimmingCharacters(in: .whitespaces)) }.filter { !$0.isEmpty })
+            } else if value.wholeMatch(of: /[|>][-+0-9]*/) != nil {
+                currentListKey = nil
+                let block = lines[index...].prefix { $0.first?.isWhitespace ?? true }
+                index += block.count
+                out[key] = .scalar(blockScalar(Array(block), folded: value.hasPrefix(">")))
             } else {
                 currentListKey = nil
                 out[key] = .scalar(unquote(value))
             }
         }
         return out
+    }
+
+    /// The text of a `|` (literal) or `>` (folded: line breaks become spaces) block.
+    private static func blockScalar(_ lines: [String], folded: Bool) -> String {
+        func isBlank(_ s: String) -> Bool { s.allSatisfy(\.isWhitespace) }
+        let indent = lines.filter { !isBlank($0) }.map { $0.prefix(while: \.isWhitespace).count }.min() ?? 0
+        let text = lines.map { isBlank($0) ? "" : String($0.dropFirst(indent)) }
+        let joined = folded
+            ? text.split(separator: "", omittingEmptySubsequences: true).map { $0.joined(separator: " ") }.joined(separator: "\n")
+            : text.joined(separator: "\n")
+        return joined.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func stripComment(_ line: String) -> String {

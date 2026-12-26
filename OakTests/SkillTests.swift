@@ -29,6 +29,18 @@ struct SkillParserTests {
         #expect(p.allowedDomains == ["x.com", "y.com"])
     }
 
+    @Test func readsBlockScalarDescriptions() throws {
+        func description(_ yaml: String) throws -> String {
+            let p = try SkillParser.parse("---\nname: a1\n\(yaml)\narguments: x\n---\nbody")
+            #expect(p.argumentsHint == "x")
+            return p.description
+        }
+        #expect(try description("description: >-\n  Compares prices: finds the\n  cheapest one # not a comment\n\n  Then stops.")
+                == "Compares prices: finds the cheapest one # not a comment\nThen stops.")
+        #expect(try description("description: |\n    One\n      Two\n") == "One\n  Two")
+        #expect(throws: SkillError.missingField("description")) { _ = try description("description: >") }
+    }
+
     @Test func rejectsMissingFrontmatter() {
         #expect(throws: SkillError.missingFrontmatter) { _ = try SkillParser.parse("# Just markdown") }
         #expect(throws: SkillError.missingField("description")) { _ = try SkillParser.parse("---\nname: ok\n---\n") }
