@@ -372,24 +372,7 @@ class JSInputDriver: InputDriver {
         let started = engine.events.counter != counterBefore || engine.isLoading
         guard started || mayNavigate else { return nil }
         let deadline: Duration = started ? .seconds(10) : .milliseconds(150)
-        let outcome: NavigationEvent? = await withTaskGroup(of: NavigationEvent?.self) { group in
-            group.addTask {
-                for await e in stream {
-                    switch e {
-                    case .started, .committed: continue
-                    case .finished, .failed, .blocked, .downloadBlocked: return e
-                    }
-                }
-                return nil
-            }
-            group.addTask {
-                try? await Task.sleep(for: deadline)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
+        let outcome = await BrowserEngine.firstOutcome(in: stream, within: deadline)
         // If a navigation started late in the window, give it time to finish.
         if outcome == nil, engine.isLoading {
             _ = await engine.waitFor([.navigationFinished], timeout: 10)

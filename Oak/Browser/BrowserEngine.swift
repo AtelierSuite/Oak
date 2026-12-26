@@ -470,25 +470,7 @@ final class BrowserEngine: NSObject {
     }
 
     private func waitForLoad(stream: AsyncStream<NavigationEvent>, timeout: Double, target: URL) async throws {
-        let outcome: NavigationEvent? = await withTaskGroup(of: NavigationEvent?.self) { group in
-            group.addTask {
-                for await event in stream {
-                    switch event {
-                    case .finished, .failed, .blocked, .downloadBlocked: return event
-                    default: continue
-                    }
-                }
-                return nil
-            }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(timeout))
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
-        switch outcome {
+        switch await Self.firstOutcome(in: stream, within: .seconds(timeout)) {
         case .failed(_, let message): throw BrowserError.navigationFailed(message)
         case .blocked(_, let reason): throw BrowserError.navigationBlocked(reason)
         case .downloadBlocked: throw BrowserError.navigationFailed("download blocked")
@@ -499,12 +481,39 @@ final class BrowserEngine: NSObject {
 
     // MARK: Waiting
 
+    /// The first event that ends a navigation, or nil after `duration`.
+    static func firstOutcome(in stream: AsyncStream<NavigationEvent>, within duration: Duration) async -> NavigationEvent? {
+        await withTaskGroup(of: NavigationEvent?.self) { group in
+            group.addTask {
+                for await event in stream {
+                    switch event {
+                    case .finished, .failed, .blocked, .downloadBlocked: return event
+                    case .started, .committed: continue
+                    }
+                }
+                return nil
+            }
+            group.addTask {
+                try? await Task.sleep(for: duration)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
     /// Waits until any condition holds. Checks run on navigation events and every 500 ms,
     /// and keep running across navigations.
     func waitFor(_ conditions: [WaitCondition], timeout: Double) async -> WaitOutcome {
         let deadline = ContinuousClock.now + .seconds(timeout)
+        // Cancelling a pending `next()` ends an AsyncStream, so timer ticks share one stream with
+        // the navigation events instead of racing it.
+        let (wakes, wake) = AsyncStream<NavigationEvent?>.makeStream()
         let stream = events.stream()
-        var iterator = stream.makeAsyncIterator()
+        let forwarder = Task { for await event in stream { wake.yield(event) } }
+        defer { forwarder.cancel() }
+        var iterator = wakes.makeAsyncIterator()
         var navigationFinished = false
         let jsConditions = conditions.compactMap { c in c.jsKind.map { (c, $0) } }
         let jsArgs: JSONValue = .array(jsConditions.map { ["kind": .string($0.1), "value": .string($0.0.value)] })
@@ -522,26 +531,15 @@ final class BrowserEngine: NSObject {
             if remaining <= .zero { return .timedOut }
             // Wake on the next navigation event or after 500 ms.
             let wait = min(remaining, .milliseconds(500))
-            let event = await Self.next(&iterator, within: wait)
-            if case .finished = event { navigationFinished = true }
+            let timer = Task {
+                try await Task.sleep(for: wait)
+                wake.yield(nil)
+            }
+            let event = await iterator.next()
+            timer.cancel()
+            if case .finished?? = event { navigationFinished = true }
         }
         return .timedOut
-    }
-
-    private static func next(_ iterator: inout AsyncStream<NavigationEvent>.Iterator,
-                             within duration: Duration) async -> NavigationEvent? {
-        // Polling a single iterator with a timeout: race a sleep against `next()` by moving the
-        // iterator into a task and back.
-        let box = IteratorBox(iterator)
-        let result: NavigationEvent? = await withTaskGroup(of: NavigationEvent?.self) { group in
-            group.addTask { await box.next() }
-            group.addTask { try? await Task.sleep(for: duration); return nil }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
-        iterator = box.iterator
-        return result
     }
 
     // MARK: Dialogs
@@ -586,13 +584,6 @@ private final class FrameMessageHandler: NSObject, WKScriptMessageHandler {
             engine?.registerFrame(message.frameInfo, key: key, in: message.webView)
         }
     }
-}
-
-/// Lets an `AsyncStream` iterator be used from a child task and handed back.
-private final class IteratorBox: @unchecked Sendable {
-    var iterator: AsyncStream<NavigationEvent>.Iterator
-    init(_ iterator: AsyncStream<NavigationEvent>.Iterator) { self.iterator = iterator }
-    func next() async -> NavigationEvent? { await iterator.next() }
 }
 
 // MARK: - WKNavigationDelegate

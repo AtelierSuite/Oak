@@ -126,6 +126,24 @@ struct BrowserEngineTests {
         #expect(url == .matched(.urlMatches("fixture\\.test")))
     }
 
+    @Test func waitForSeesANavigationThatFinishesAfterSeveralTicks() async throws {
+        let engine = try await TestBrowser.load("grid")
+        let started = ContinuousClock.now
+        Task { @MainActor in
+            try await Task.sleep(for: .milliseconds(1300))
+            engine.events.publish(.finished(nil))
+        }
+        #expect(await engine.waitFor([.navigationFinished], timeout: 8) == .matched(.navigationFinished))
+        #expect(ContinuousClock.now - started < .seconds(5))
+    }
+
+    @Test func waitForPollsInsteadOfSpinning() async throws {
+        let engine = try await TestBrowser.load("grid")
+        _ = await engine.waitFor([.jsTrue("(window.checks = (window.checks || 0) + 1) < 0")], timeout: 2)
+        let checks = try await engine.bridge.evaluate("return window.checks;").intValue ?? 0
+        #expect((3...8).contains(checks), "\(checks) checks in 2 s")
+    }
+
     @Test func evaluateRunsInOakWorldWithArguments() async throws {
         let engine = try await TestBrowser.load("grid")
         let result = try await engine.bridge.evaluate("return {sum: a + b, s: text};", args: ["a": 2, "b": 3, "text": "x'\"); alert(1); //"])
