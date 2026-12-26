@@ -123,6 +123,33 @@ struct SkillStoreTests {
         #expect(store.skill(named: "renamed") == nil)
     }
 
+    @Test func aFailedReplaceKeepsTheInstalledSkill() throws {
+        let store = makeStore()
+        try store.install(files: md("dup", "Mine"), sourceFilename: nil)
+        var bad = md("dup", "Theirs")
+        bad["../evil.js"] = Data("x".utf8)
+        #expect(throws: SkillError.unsafePath("../evil.js")) { try store.install(files: bad, sourceFilename: nil, mode: .replace) }
+        #expect(store.skill(named: "dup")?.description == "Mine")
+        #expect(store.skillMarkdown("dup")?.contains("Mine") == true)
+        #expect(try store.file("dup", path: "helper.js") == "return 1;")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: store.root.path).sorted() == ["dup", "index.json"])
+        #expect(!FileManager.default.fileExists(atPath: store.root.deletingLastPathComponent().appending(path: "evil.js").path))
+    }
+
+    @Test func openingAFileAsksBeforeReplacing() throws {
+        let store = makeStore()
+        try store.install(files: md("dup", "Mine"), sourceFilename: nil)
+        let app = AppModel(settings: SettingsStore(defaults: UserDefaults(suiteName: "oak-sk-\(UUID().uuidString)")!),
+                           browser: BrowserEngine(dataStore: .nonPersistent()), skills: store)
+        let file = FileManager.default.temporaryDirectory.appending(path: "dup-\(UUID().uuidString).md")
+        try Data("---\nname: dup\ndescription: Theirs\n---\nx".utf8).write(to: file)
+        app.importSkill(from: file)
+        #expect(store.skill(named: "dup")?.description == "Mine")
+        #expect(app.skillConflict == AppModel.SkillConflict(url: file, name: "dup"))
+        #expect(app.presentedSheet == .skills)
+        #expect(app.session.finalAnswer == nil)
+    }
+
     @Test func importsFromDisk() throws {
         let store = makeStore()
         let dir = FileManager.default.temporaryDirectory.appending(path: "src-\(UUID().uuidString)")

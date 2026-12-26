@@ -5,8 +5,6 @@ import UniformTypeIdentifiers
 struct SkillsSheet: View {
     @Environment(AppModel.self) private var app
     @State private var importing = false
-    @State private var conflictURL: URL?
-    @State private var conflictName = ""
     @State private var toDelete: Skill?
     @State private var activeDraft: SkillDraft?
 
@@ -69,11 +67,9 @@ struct SkillsSheet: View {
             guard case .success(let urls) = result, let url = urls.first else { return }
             importSkill(url)
         }
-        .confirmationDialog("A skill named \(conflictName) already exists.", isPresented: Binding(get: { conflictURL != nil }, set: { if !$0 { conflictURL = nil } }), titleVisibility: .visible) {
-            Button("Replace", role: .destructive) {
-                if let url = conflictURL { importSkill(url, replace: true) }
-            }
-            Button(role: .cancel) { conflictURL = nil }
+        .confirmationDialog("A skill named \(app.skillConflict?.name ?? "") already exists.", isPresented: Binding(get: { app.skillConflict != nil }, set: { if !$0 { app.skillConflict = nil } }), titleVisibility: .visible, presenting: app.skillConflict) { conflict in
+            Button("Replace", role: .destructive) { importSkill(conflict.url, replace: true) }
+            Button(role: .cancel) { app.skillConflict = nil }
         }
         .confirmationDialog("Delete /\(toDelete?.name ?? "")?", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }), titleVisibility: .visible) {
             Button("Delete Skill", role: .destructive) {
@@ -98,10 +94,9 @@ struct SkillsSheet: View {
     private func importSkill(_ url: URL, replace: Bool = false) {
         do {
             try app.skills.importSkill(from: url, mode: replace ? .replace : .failOnConflict)
-            conflictURL = nil
+            app.skillConflict = nil
         } catch SkillError.conflict(let name) {
-            conflictName = name
-            conflictURL = url
+            app.skillConflict = AppModel.SkillConflict(url: url, name: name)
         } catch {
             app.skills.lastImportError = error.localizedDescription
         }

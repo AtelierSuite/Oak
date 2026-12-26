@@ -143,11 +143,22 @@ final class AppModel {
         session.start(prompt: SkillStore.invocationMessage(skill, arguments: arguments), skill: skill)
     }
 
+    struct SkillConflict: Equatable {
+        let url: URL
+        let name: String
+    }
+
+    /// An import waiting for the user to confirm replacing the installed skill; the Skills sheet asks.
+    var skillConflict: SkillConflict?
+
     /// Imports a skill opened with Oak ("Open in Oak", share sheet, drag and drop).
     func importSkill(from url: URL) {
         do {
-            let skill = try skills.importSkill(from: url, mode: .replace)
+            let skill = try skills.importSkill(from: url)
             session.finalAnswer = "Imported the skill **/\(skill.name)**."
+        } catch SkillError.conflict(let name) where skillConflict == nil {
+            skillConflict = SkillConflict(url: url, name: name)
+            presentedSheet = .skills
         } catch {
             skills.lastImportError = error.localizedDescription
             session.finalAnswer = "⚠️ " + error.localizedDescription

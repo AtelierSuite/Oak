@@ -48,18 +48,23 @@ final class SkillStore {
         guard total <= SkillError.maxTotalBytes else { throw SkillError.tooLarge(total) }
         guard let md = files["SKILL.md"], let text = String(data: md, encoding: .utf8) else { throw SkillError.noSkillFile }
         let parsed = try SkillParser.parse(text)
-        if skill(named: parsed.name) != nil {
-            guard mode == .replace else { throw SkillError.conflict(parsed.name) }
-            try delete(parsed.name)
-        }
-        let folder = root.appending(path: parsed.name, directoryHint: .isDirectory)
-        try? FileManager.default.removeItem(at: folder)
+        if skill(named: parsed.name) != nil, mode != .replace { throw SkillError.conflict(parsed.name) }
+        // Written beside the old copy and swapped in, so a failed import never loses it.
+        let fm = FileManager.default
+        let staging = root.appending(path: ".import-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: staging) }
         for (path, data) in files {
-            let safe = try ZipArchive.safePath(path)
-            let dest = folder.appending(path: safe)
-            try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let dest = staging.appending(path: try ZipArchive.safePath(path))
+            try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: dest)
         }
+        let folder = root.appending(path: parsed.name, directoryHint: .isDirectory)
+        if fm.fileExists(atPath: folder.path) {
+            _ = try fm.replaceItemAt(folder, withItemAt: staging)
+        } else {
+            try fm.moveItem(at: staging, to: folder)
+        }
+        skills.removeAll { $0.name == parsed.name }
         let skill = Skill(name: parsed.name, description: parsed.description, allowedDomains: parsed.allowedDomains,
                           argumentsHint: parsed.argumentsHint, body: parsed.body,
                           files: files.keys.filter { $0 != "SKILL.md" }.sorted(), enabled: true,
