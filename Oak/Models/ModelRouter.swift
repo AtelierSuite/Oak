@@ -20,8 +20,8 @@ final class ModelRouter {
         self.settings = settings
         self.appleFactory = appleFactory ?? Self.defaultApple
         self.claudeFactory = claudeFactory ?? { [settings] in
-            let config = settings.claudeConfig
-            return config.apiKey.isEmpty ? nil : ClaudeProvider(config: config)
+            guard let config = settings.claudeConfig, !config.apiKey.isEmpty else { return nil }
+            return ClaudeProvider(config: config)
         }
     }
 
@@ -39,6 +39,7 @@ final class ModelRouter {
             }
             return Selection(provider: provider)
         case .claude:
+            if let error = SettingsStore.validateEndpoint(settings.claudeEndpoint) { return Selection(error: error) }
             guard let claude = claudeFactory() else {
                 return Selection(error: String(localized: "Claude is the selected model, but no API key is set. Add one in Settings."))
             }

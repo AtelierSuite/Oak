@@ -107,7 +107,7 @@ final class SettingsStore {
 
     /// Validates the Claude endpoint: https, or http://localhost for development. Returns an error.
     static func validateEndpoint(_ s: String) -> String? {
-        guard let url = URL(string: s.trimmingCharacters(in: .whitespaces)), let scheme = url.scheme?.lowercased(),
+        guard let url = URL(string: s.trimmingCharacters(in: .whitespacesAndNewlines)), let scheme = url.scheme?.lowercased(),
               let host = url.host(), !host.isEmpty else { return String(localized: "Enter a full URL, like https://api.anthropic.com") }
         if scheme == "https" { return nil }
         if scheme == "http", ["localhost", "127.0.0.1", "::1"].contains(host) { return nil }
@@ -134,10 +134,12 @@ final class SettingsStore {
         secretsVersion += 1
     }
 
-    /// The Claude configuration for a task.
-    var claudeConfig: ClaudeConfig {
+    /// Nil when the endpoint is invalid: falling back to the default would send a gateway's key to Anthropic.
+    var claudeConfig: ClaudeConfig? {
+        guard Self.validateEndpoint(claudeEndpoint) == nil,
+              let endpoint = URL(string: claudeEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
         var c = ClaudeConfig()
-        c.endpoint = URL(string: claudeEndpoint) ?? ClaudeConfig.defaultEndpoint
+        c.endpoint = endpoint
         c.apiKey = claudeAPIKey ?? ""
         c.model = claudeModel.trimmingCharacters(in: .whitespaces).isEmpty ? ClaudeConfig.defaultModel : claudeModel
         return c
