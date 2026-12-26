@@ -745,7 +745,7 @@
 
   function elementAtPoint(x, y) {
     let el = document.elementFromPoint(x, y);
-    // Descend into open shadow roots and same-origin iframes.
+    // Descend into open shadow roots and same-origin iframes; x and y follow into each frame.
     for (;;) {
       if (el && el.shadowRoot) {
         const inner = el.shadowRoot.elementFromPoint(x, y);
@@ -753,18 +753,18 @@
       }
       if (el && el.tagName === "IFRAME") {
         try {
-          const off = rectOf(el);
+          const off = el.getBoundingClientRect();
           const doc = el.contentDocument;
           if (doc) {
-            const inner = doc.elementFromPoint(x - off.x - el.clientLeft, y - off.y - el.clientTop);
-            if (inner) { el = inner; continue; }
+            const fx = x - off.left - el.clientLeft, fy = y - off.top - el.clientTop;
+            const inner = doc.elementFromPoint(fx, fy);
+            if (inner) { el = inner; x = fx; y = fy; continue; }
           }
         } catch (e) {}
       }
       break;
     }
-    if (!el) { return null; }
-    return { ref: refFor(el), tag: el.tagName.toLowerCase(), name: accessibleName(el), role: el.getAttribute("role") || implicitRole(el) };
+    return describe(el);
   }
 
   // MARK: Input (#5) -------------------------------------------------------------
@@ -1068,14 +1068,19 @@
     return { ok: true, moved: el.scrollLeft !== bx || el.scrollTop !== by, scrollX: Math.round(el.scrollLeft), scrollY: Math.round(el.scrollTop) };
   }
 
+  function matchOption(el, option) {
+    const want = String(option).trim().toLowerCase();
+    const opts = Array.from(el.options);
+    return opts.find(o => o.value === option) || opts.find(o => (o.label || o.text).trim().toLowerCase() === want) ||
+      opts.find(o => (o.label || o.text).trim().toLowerCase().includes(want));
+  }
+
   function selectOption(ref, option) {
     const el = resolve(ref);
     if (!el) { return { ok: false, error: missing(ref) }; }
     if (el.tagName !== "SELECT") { return { ok: false, error: "Element " + ref + " is not a <select>; click it instead" }; }
-    const want = String(option).trim().toLowerCase();
     const opts = Array.from(el.options);
-    const match = opts.find(o => o.value === option) || opts.find(o => (o.label || o.text).trim().toLowerCase() === want) ||
-      opts.find(o => (o.label || o.text).trim().toLowerCase().includes(want));
+    const match = matchOption(el, option);
     if (!match) {
       return { ok: false, error: "No option matching " + JSON.stringify(option) + ". Options: " +
         opts.slice(0, 30).map(o => JSON.stringify(o.label || o.text)).join(", ") };
@@ -1087,6 +1092,223 @@
     el.dispatchEvent(new view.Event("input", { bubbles: true }));
     el.dispatchEvent(new view.Event("change", { bubbles: true }));
     return { ok: true, selected: match.label || match.text, target: describe(el) };
+  }
+
+  // MARK: Confirmation checks (#15) ----------------------------------------------
+  // `actionInfo` describes what an input action would trigger; Swift decides whether to ask.
+
+  const CONTROLS = "a, button, summary, option, select, textarea, input:not([type=hidden]), [onclick], " +
+    ["button", "link", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "tab", "switch", "checkbox", "radio", "treeitem"]
+      .map(r => "[role=" + r + "]").join(", ");
+  const BUTTONS = "button, input[type=submit], input[type=image], input[type=button], [role=button]";
+  const AFFIRMATIVE = /^(ok|okay|yes|sure|continue|confirm|submit|proceed|done|next|はい|続ける|次へ|実行|确定|確定|继续|繼續|是)$/i;
+  const SEARCH = /(^|[^\p{L}])(q|query|search|searches|find|filter|keywords?|lookup)([^\p{L}]|$)|検索|探す|絞り込|搜索|搜尋|查找|검색|buscar|suche|recherche|cerca/iu;
+  const HINT_NOISE = new Set(["btn", "button", "icon", "icons", "svg", "img", "image", "css", "the", "link", "item", "action", "actions"]);
+
+  function attr(el, name) { return Element.prototype.getAttribute.call(el, name) || ""; }
+
+  function isTextField(el) {
+    if (el.tagName === "TEXTAREA") { return true; }
+    if (el.tagName === "INPUT") { return ["textbox", "searchbox", "spinbutton"].includes(implicitRole(el)); }
+    return el.isContentEditable && !el.matches("a, button, [role=button]");
+  }
+
+  function closestDeep(el, selector) {
+    for (let n = el; n; n = n.getRootNode().host) {
+      const found = n.closest(selector);
+      if (found) { return found; }
+    }
+    return null;
+  }
+
+  function pointerAncestor(el) {
+    let out = null;
+    for (let n = el; n && n.tagName !== "BODY" && n.tagName !== "HTML"; n = n.parentElement || n.getRootNode().host) {
+      if (n.ownerDocument.defaultView.getComputedStyle(n).cursor !== "pointer") { break; }
+      out = n;
+    }
+    return out;
+  }
+
+  function words(s) {
+    return s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[^\p{L}]+/gu, " ").trim();
+  }
+
+  // What the markup of an icon-only control says about it.
+  function markupHints(el) {
+    const parts = [];
+    for (const n of [el, ...Array.from(el.querySelectorAll("*")).slice(0, 12)]) {
+      for (const a of ["id", "class", "name", "title", "data-testid", "data-test", "data-action", "data-icon", "href", "xlink:href"]) {
+        if (n === el && a === "href") { continue; }
+        parts.push(attr(n, a));
+      }
+      if (n.tagName.toLowerCase() === "title") { parts.push(n.textContent); }
+    }
+    return words(parts.join(" ")).split(" ").filter(w => w.length > 2 && !HINT_NOISE.has(w.toLowerCase())).join(" ");
+  }
+
+  function inputsOf(form, root) {
+    return Array.from(root.querySelectorAll("input, textarea, select")).filter(i => !form || i.form === form);
+  }
+
+  function hasPaymentFields(form, root) {
+    return inputsOf(form, root).some(i => (i.getAttribute("type") || "").toLowerCase() !== "hidden" &&
+      (/\bcc-(number|csc|exp)/.test(attr(i, "autocomplete")) || /card.?(number|num|no)\b|cvc|cvv|security.?code/i.test(attr(i, "name") + " " + i.id)));
+  }
+
+  function isSearchField(el) {
+    const role = attr(el, "role");
+    return attr(el, "type").toLowerCase() === "search" || ["searchbox", "combobox", "listbox"].includes(role) ||
+      !!attr(el, "aria-autocomplete") || !!closestDeep(el, "[role=search], search") ||
+      SEARCH.test([attr(el, "name"), el.id, attr(el, "placeholder"), accessibleName(el)].map(words).join(" "));
+  }
+
+  function isSearchForm(form) {
+    return !!closestDeep(form, "[role=search], search") ||
+      inputsOf(form, form.getRootNode()).some(i => isTextField(i) && isSearchField(i));
+  }
+
+  function formOf(el) { return el.form && el.form.nodeType === 1 ? el.form : el.closest("form"); }
+
+  function submits(el) {
+    const type = el.tagName === "BUTTON" ? (attr(el, "type").toLowerCase() || "submit") : el.tagName === "INPUT" ? attr(el, "type").toLowerCase() : "";
+    return type === "submit" || type === "image";
+  }
+
+  // The link, button or clickable area that a click on `el` activates.
+  function describeControl(el, out) {
+    let control = closestDeep(el, CONTROLS);
+    if (control && (control.tagName === "BODY" || control.tagName === "HTML")) { control = null; }
+    const semantic = !!control;
+    control = control || pointerAncestor(el);
+    const node = control || el;
+    if (isTextField(node) || isTextField(el) || node.tagName === "SELECT") { return; }
+    if (!control && textOf(node).trim().length > NAME_MAX) { return; }
+    const buttonLike = node.matches(BUTTONS + ", summary, [role=menuitem]");
+    const names = [accessibleName(node), node.title];
+    if (buttonLike) { names.push(clip(textOf(node), 300), node.tagName === "INPUT" ? node.value : ""); }
+    out.names.push(...names);
+
+    const href = attr(node, "href"), form = formOf(node);
+    if (node.tagName === "A" && href) { out.urls.push(href); }
+    if (form && submits(node)) {
+      out.urls.push(attr(node, "formaction") || attr(form, "action"));
+      if (hasPaymentFields(form, form.getRootNode())) { out.payment = true; }
+    }
+    const affirmative = AFFIRMATIVE.test(names[0].trim());
+    if (affirmative && !form && hasPaymentFields(null, node.getRootNode())) { out.payment = true; }
+    const dialog = closestDeep(node, "dialog, [role=dialog], [role=alertdialog], [aria-modal=true]");
+    if (affirmative && dialog && textOf(dialog).length <= 400) { out.context.push(textOf(dialog)); }
+
+    const bare = names.every(n => /^[x×✕✖✗⨯⌫\s]*$/i.test(n || ""));
+    if (!bare) { return; }
+    if (!semantic && !(node.tagName.includes("-") && !node.shadowRoot)) { return; }
+    if (["checkbox", "radio", "range", "file", "color"].includes(attr(node, "type").toLowerCase()) || node.tagName === "OPTION") { return; }
+    const hints = markupHints(node);
+    if (hints) { out.names.push(hints); return; }
+    const closesDialog = names.some(n => (n || "").trim()) && dialog;
+    if ((node.tagName === "A" && href) || closesDialog || (form && submits(node) && isSearchForm(form))) { return; }
+    out.unclear = true;
+  }
+
+  // What Enter in a field would submit: the form's default button, or without a form the buttons beside it.
+  function describeSubmission(el, out, newlineOnly) {
+    const multiline = el.tagName === "TEXTAREA" || el.isContentEditable;
+    if (multiline && newlineOnly) { return; }
+    const form = formOf(el), root = el.getRootNode();
+    let buttons = [];
+    if (form) {
+      const all = Array.from(root.querySelectorAll(BUTTONS)).filter(b => formOf(b) === form);
+      const first = all.find(submits);
+      buttons = first ? [first] : all;
+      out.urls.push(attr(form, "action"));
+      if (hasPaymentFields(form, root)) { out.payment = true; }
+    } else {
+      for (let n = el.parentElement, i = 0; n && n.tagName !== "BODY" && i < 5 && !buttons.length; n = n.parentElement, i++) {
+        buttons = Array.from(n.querySelectorAll(BUTTONS));
+      }
+    }
+    for (const b of buttons.slice(0, 8)) { describeControl(b, out); }
+    if (isSearchField(el) || (form && isSearchForm(form))) { out.unclear = false; return; }
+    if (buttons.length || multiline) { return; }
+    const plainGet = form && attr(form, "action") && (attr(form, "method") || "get").toLowerCase() === "get";
+    out.names.push(accessibleName(el));
+    if (!plainGet) { out.unclear = true; }
+  }
+
+  // A frame whose document this one can't read; Swift continues in that frame.
+  function isOpaqueFrame(el) {
+    if (!["IFRAME", "FRAME", "OBJECT", "EMBED"].includes(el.tagName)) { return false; }
+    try { return !el.contentDocument; } catch (e) { return true; }
+  }
+
+  function frameBox(el, x, y) {
+    const r = rectOf(el), s = el.ownerDocument.defaultView.getComputedStyle(el);
+    const px = v => parseFloat(v) || 0;
+    const sx = r.width / el.offsetWidth || 1, sy = r.height / el.offsetHeight || 1;
+    const box = { width: el.clientWidth - px(s.paddingLeft) - px(s.paddingRight), height: el.clientHeight - px(s.paddingTop) - px(s.paddingBottom) };
+    if (x !== undefined) {
+      box.x = (x - r.x) / sx - el.clientLeft - px(s.paddingLeft);
+      box.y = (y - r.y) / sy - el.clientTop - px(s.paddingTop);
+    }
+    return box;
+  }
+
+  // action: { kind: click|submit|newline|enter|space|delete|character|option, ref | x, y, option, box }
+  function actionInfo(action) {
+    const box = action.box;
+    if (box && (Math.abs(window.innerWidth - box.width) > 2 || Math.abs(window.innerHeight - box.height) > 2)) { return { skip: true }; }
+    const out = { names: [], context: [], urls: [], payment: false, unclear: false, deletes: false, shortcut: false };
+    let el = null, point = null;
+    if (action.ref) {
+      el = resolve(action.ref);
+      if (!el) { return out; }
+      const p = prepare({ ref: action.ref });
+      if (p.ok) { point = p; }
+    } else if (action.x !== undefined) {
+      point = { x: action.x, y: action.y };
+    } else {
+      el = deepActiveElement();
+    }
+    const hit = point && hitTest(point.x, point.y);
+
+    if (action.kind === "option") {
+      const option = el && el.tagName === "SELECT" && matchOption(el, action.option);
+      if (option) { out.names.push(option.label || option.text); }
+      return out;
+    }
+    if (action.kind === "click") {
+      for (const e of new Set([el, hit, labelTarget(hit), labelTarget(el)])) {
+        if (!e) { continue; }
+        if (!isOpaqueFrame(e)) { describeControl(e, out); }
+        else if (point) { out.frame = frameBox(e, point.x, point.y); }
+        else { out.unclear = true; }
+      }
+      return out;
+    }
+
+    el = el || hit;
+    if (el && isOpaqueFrame(el)) { out.frame = point ? frameBox(el, point.x, point.y) : frameBox(el); return out; }
+    const idle = !el || ["BODY", "HTML", "IFRAME"].includes(el.tagName);
+    const field = !idle && isTextField(el);
+    switch (action.kind) {
+      case "submit": case "newline": {
+        const target = !idle && editableOf(el);
+        if (target) { describeSubmission(target, out, action.kind === "newline"); }
+        break;
+      }
+      case "enter":
+        if (idle) { break; }
+        if (field || (el.form && el.tagName !== "BUTTON")) { describeSubmission(el, out, false); }
+        if (!field && !["checkbox", "radio"].includes(el.type)) { describeControl(el, out); }
+        break;
+      case "space": if (!idle && !field) { describeControl(el, out); } break;
+      case "delete": out.deletes = !field; break;
+      case "character":
+        out.shortcut = !field && !(el && (el.tagName === "SELECT" || ["listbox", "combobox", "option"].includes(attr(el, "role"))));
+        break;
+    }
+    return out;
   }
 
   // A cheap signature of the page used to detect "no effect" actions (#9 no-progress).

@@ -21,6 +21,7 @@ enum DebugHarness {
             do {
                 switch name {
                 case "nativeInput": result = try await nativeInputSpike(app)
+                case "gate": result = try await gateScenario(app)
                 case "lock": result = try await lockScenario(app)
                 case "handoff": result = try await handoffScenario(app)
                 case "skills": result = try importSampleSkill(app)
@@ -244,6 +245,27 @@ enum DebugHarness {
         return ["ready": true]
     }
 
+    /// #15: a coordinate click on Buy inside a cross-origin frame waits for confirm_action, and lands after it.
+    static func gateScenario(_ app: AppModel) async throws -> JSONValue {
+        let frame = "<style>*{margin:0}button{width:200px;height:100px}</style><button onclick=\"this.textContent='Bought'\">Buy</button>"
+        let encoded = frame.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        try await app.browser.loadHTML("<iframe style='position:fixed;left:0;top:100px;width:200px;height:100px;border:0' src='data:text/html,\(encoded)'></iframe>",
+                                       baseURL: URL(string: "https://gate.test/"))
+        let click = MockProvider.tool("click", ["x": 100, "y": 150])
+        let mock = MockProvider(name: "gate", steps: [
+            click, MockProvider.tool("snapshot", ["mode": "full"]),
+            MockProvider.tool("confirm_action", ["summary": "Buy the item"]), click,
+            MockProvider.tool("snapshot", ["mode": "full"]), MockProvider.answer("Done."),
+        ])
+        app.providerResolver = { mock }
+        app.session.start(prompt: "Buy it")
+        for _ in 0..<200 where app.session.pendingConfirmation == nil { try await Task.sleep(for: .milliseconds(50)) }
+        app.session.answerConfirmation(true)
+        await app.session.waitUntilFinished()
+        let results = mock.requests.last?.conversation.messages.flatMap(\.toolResults).map(\.joinedText) ?? []
+        return ["driver": .string(String(describing: Swift.type(of: app.browser.input))), "results": .array(results.map(JSONValue.string))]
+    }
+
     /// #5 spike: do NSEvents sent to the web view arrive as trusted input?
     static func nativeInputSpike(_ app: AppModel) async throws -> JSONValue {
         guard let url = Bundle.main.url(forResource: "spike", withExtension: "html") else {
@@ -261,10 +283,13 @@ enum DebugHarness {
         steps["hover"] = .string(try await input.hover(.ref(try await ref("box"))).text)
         steps["type"] = .string(try await input.type("Hi!", into: .ref(try await ref("field")), clearFirst: false).text)
         steps["enter"] = .string(try await input.press(KeyCombo(key: "Enter")).text)
+        steps["newline"] = .string(try await input.type("a\nb", into: .ref(try await ref("chat")), clearFirst: false).text)
         let state = try await engine.bridge.evaluate("""
             return {
               gatedVisible: getComputedStyle(document.getElementById('gated')).display !== 'none',
               fieldValue: document.getElementById('field').value,
+              chatValue: document.getElementById('chat').value,
+              chatSent: document.getElementById('chat').dataset.sent === 'true',
             };
             """)
         let pageLog = try await engine.webView.callAsyncJavaScript("return JSON.stringify(window.log);", arguments: [:], in: nil, contentWorld: .page) as? String ?? "[]"
@@ -276,6 +301,8 @@ enum DebugHarness {
             "steps": .object(steps),
             "gatedVisibleAfterClick": state["gatedVisible"] ?? .null,
             "fieldValue": state["fieldValue"] ?? .null,
+            "chatValue": state["chatValue"] ?? .null,
+            "chatSent": state["chatSent"] ?? .null,
             "eventCount": .number(Double(all.count)),
             "untrustedCount": .number(Double(untrusted.count)),
             "events": events,

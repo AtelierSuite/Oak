@@ -6,6 +6,7 @@
 <button id="btn">Trusted button</button>
 <div id="box">Hover/drag me</div>
 <input id="field" placeholder="Type here">
+<textarea id="chat" placeholder="Enter sends, Shift+Enter adds a line"></textarea>
 <button id="gated" style="display:none">Appears after a trusted click</button>
 <script>
 window.log = [];
@@ -14,5 +15,6 @@ for (const t of ["mousemove","mousedown","mouseup","click","pointerdown","pointe
 for (const t of ["mouseenter","mouseover","mousemove","mousedown","mouseup"]) document.getElementById("box").addEventListener(t, record);
 for (const t of ["keydown","keyup","beforeinput","input"]) document.getElementById("field").addEventListener(t, record);
 document.getElementById("btn").addEventListener("click", e => { if (e.isTrusted) document.getElementById("gated").style.display = "inline-block"; });
+document.getElementById("chat").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.target.dataset.sent = "true"; } });
 </script>
 </body></html>

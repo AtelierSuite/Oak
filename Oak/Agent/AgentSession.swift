@@ -65,8 +65,10 @@ final class AgentSession {
     private(set) var pendingConfirmation: ActionConfirmation?
     /// A Markdown result page staged by `present_result_page`, displayed in the WebView once done.
     private(set) var stagedResultPage: ResultPage?
-    /// The step at which the user last approved a confirm_action (#15 click backstop).
+    /// The step at which the user last approved a confirm_action (#15 action gate).
     private(set) var lastApprovedConfirmationStep: Int?
+    /// The step at which an approval was used, so the page's own "Are you sure?" isn't asked again.
+    private var approvalUsedStep: Int?
 
     /// The conversation of the current/last task (provider-neutral).
     private(set) var conversation = AgentConversation()
@@ -143,6 +145,7 @@ final class AgentSession {
         noEffectActionCount = 0
         escalationCount = 0
         lastApprovedConfirmationStep = nil
+        approvalUsedStep = nil
         if !continuing {
             toolNames = [:]
             conversation = AgentConversation()
@@ -765,18 +768,25 @@ final class AgentSession {
     func answerConfirmation(_ approved: Bool) {
         pendingConfirmation = nil
         if isRunning { phase = .working }
-        if approved { lastApprovedConfirmationStep = stepCount }
+        lastApprovedConfirmationStep = approved ? stepCount : nil
         transcript.append(.notice(approved ? String(localized: "You approved the action.") : String(localized: "You declined the action.")))
         confirmationContinuation?.resume(returning: approved)
         confirmationContinuation = nil
     }
 
-    /// Uses up a recent confirm_action approval (valid for the next few steps), for the #15 click
-    /// backstop. Returns whether one was available.
+    /// Uses up a recent confirm_action approval (valid for the next few steps), for the #15
+    /// action gate. Returns whether one was available.
     func consumeApproval() -> Bool {
         guard let step = lastApprovedConfirmationStep, stepCount - step <= 3 else { return false }
         lastApprovedConfirmationStep = nil
+        approvalUsedStep = stepCount
         return true
+    }
+
+    /// Whether a page dialog follows directly from an approved action. Covers one dialog.
+    func consumeDialogFollowUp() -> Bool {
+        defer { approvalUsedStep = nil }
+        return approvalUsedStep.map { stepCount - $0 <= 2 } ?? false
     }
 
     /// The phase while a handoff is in progress (#10).

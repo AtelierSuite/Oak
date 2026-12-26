@@ -109,7 +109,11 @@ final class AppModel {
         self.secrets = SecretVault(browser: browser, redactor: session.redactor)
         session.app = self
         session.registry.gates.append(SecretTools.gate(app: self))
-        session.registry.gates.append(Guardrails.clickGate(app: self))
+        session.registry.gates.append(Guardrails.actionGate(app: self))
+        browser.resubmissionGate = { [weak self] in
+            guard let self, self.arbiter.state == .agent, !self.session.consumeApproval() else { return nil }
+            return Guardrails.resubmissionMessage
+        }
         handoff.onWaitingChanged = { [weak session] waiting in session?.setWaitingForUser(waiting) }
         browser.onAskAboutSelection = { [weak self] in self?.askAboutSelection() }
         arbiter.attach(browser)

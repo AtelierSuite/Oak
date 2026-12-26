@@ -96,6 +96,35 @@ struct GuardrailTests {
         #expect(mock.requests[3].conversation.messages.last!.toolResults[0].isError, "Place order still needs confirmation")
     }
 
+    @Test(arguments: [true, false]) func checkoutAlwaysNeedsConfirmation(setting: Bool) {
+        #expect(Guardrails.needsConfirmation(name: "Checkout", requireConfirmation: setting))
+        #expect(!Guardrails.needsConfirmation(name: "Next page", requireConfirmation: setting))
+    }
+
+    @Test func clickingAnIconByCoordinatesIsGatedLikeItsButton() async throws {
+        let app = try await makeApp(MockProvider(steps: []))
+        try await app.browser.loadHTML("""
+            <!doctype html><meta name="viewport" content="width=device-width"><style>* { margin: 0 } button { width: 100px; height: 100px; padding: 0; border: 0; display: block }</style>
+            <button aria-label="Delete"><svg width="100" height="100"><rect width="100" height="100"/></svg></button>
+            <button aria-label="Pay"><x-icon style="display:block"></x-icon></button>
+            <iframe style="width:200px;height:100px;border:0;display:block" srcdoc="<style>* { margin: 0 } button { width: 100px; height: 100px }</style><x-buy></x-buy>"></iframe>
+            <button aria-label="Next"><svg width="100" height="100"><rect width="100" height="100"/></svg></button>
+            <script>
+            document.querySelector('x-icon').attachShadow({mode: 'open'}).innerHTML = '<svg style="display:block" width="100" height="100"><rect width="100" height="100"/></svg>';
+            const frame = document.querySelector('iframe');
+            frame.onload = () => { frame.contentDocument.querySelector('x-buy').attachShadow({mode: 'open'}).innerHTML = '<style>button { width: 100px; height: 100px }</style><button aria-label="Buy">x</button>'; };
+            </script>
+            """, baseURL: Fixtures.baseURL)
+        _ = await app.browser.waitFor([.jsTrue("document.querySelector('iframe').contentDocument.querySelector('x-buy')?.shadowRoot")], timeout: 5)
+        let gate = Guardrails.actionGate(app: app)
+        let spec = ToolSpec(name: "click", description: "", requiresPageLock: true)
+        for (y, name) in [(50.0, "Delete"), (150, "Pay"), (250, "Buy")] {
+            let verdict = await gate(ToolCall(id: "c", name: "click", input: ["x": 50, "y": .number(y)]), spec)
+            #expect(verdict?.contains("\"\(name)\"") == true, "\(name): \(verdict ?? "allowed")")
+        }
+        #expect(await gate(ToolCall(id: "c", name: "click", input: ["x": 50, "y": 350]), spec) == nil)
+    }
+
     @Test func evalJSRedactsTokens() async throws {
         let mock = MockProvider(steps: [
             MockProvider.tool("eval_js", ["script": "return {auth: 'Bearer abcDEF1234567890xyz', id: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln', ok: 1};"]),

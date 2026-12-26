@@ -57,7 +57,8 @@ final class MacNativeInputDriver: JSInputDriver {
             for ch in text {
                 let s = String(ch)
                 if s == "\n" {
-                    try self.sendKey(characters: "\r", keyCode: UInt16(kVK_Return), modifiers: [])
+                    // Shift+Return, because plain Return sends the message in many chat boxes.
+                    try self.sendKey(characters: "\r", keyCode: UInt16(kVK_Return), modifiers: .shift)
                 } else {
                     try self.sendKey(characters: s, keyCode: 0, modifiers: [], typing: true)
                 }

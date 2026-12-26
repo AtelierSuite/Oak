@@ -82,6 +82,8 @@ final class BrowserEngine: NSObject {
 
     /// Returns a reason string to block a navigation to `URL`, or nil to allow it (#15 domain scope).
     @ObservationIgnored var navigationGate: ((URL) -> String?)?
+    /// Rejects reloading or going back to a page that would send a submitted form again (#15).
+    @ObservationIgnored var resubmissionGate: (() -> String?)?
 
     /// Open tabs (#51). Pages' popups (`window.open`, `target=_blank`) get their own tab, so
     /// `window.opener` and `postMessage` back to the opener work. `webView` is the active one;
@@ -451,14 +453,20 @@ final class BrowserEngine: NSObject {
         try await waitForLoad(stream: stream, timeout: timeout, target: baseURL ?? Self.welcomeURL)
     }
 
-    func goBack() async { await performHistoryNavigation { $0.goBack() } }
-    func goForward() async { await performHistoryNavigation { $0.goForward() } }
-    func reload() async { await performHistoryNavigation { $0.reload() } }
+    /// These return why the navigation was blocked, if it was.
+    @discardableResult func goBack() async -> String? { await performHistoryNavigation { $0.goBack() } }
+    @discardableResult func goForward() async -> String? { await performHistoryNavigation { $0.goForward() } }
+    @discardableResult func reload() async -> String? { await performHistoryNavigation { $0.reload() } }
 
-    private func performHistoryNavigation(_ action: (WKWebView) -> WKNavigation?) async {
+    private func performHistoryNavigation(_ action: (WKWebView) -> WKNavigation?) async -> String? {
         let stream = events.stream()
-        guard action(webView) != nil else { return }
-        try? await waitForLoad(stream: stream, timeout: 15, target: webView.url ?? Self.welcomeURL)
+        guard action(webView) != nil else { return nil }
+        do {
+            try await waitForLoad(stream: stream, timeout: 15, target: webView.url ?? Self.welcomeURL)
+        } catch BrowserError.navigationBlocked(let reason) {
+            return reason
+        } catch {}
+        return nil
     }
 
     private func waitForLoad(stream: AsyncStream<NavigationEvent>, timeout: Double, target: URL) async throws {
@@ -594,6 +602,11 @@ extension BrowserEngine: WKNavigationDelegate {
         -> WKNavigationActionPolicy {
         guard let url = navigationAction.request.url else { return .allow }
         if navigationAction.targetFrame?.isMainFrame ?? true, let reason = navigationGate?(url) {
+            events.publish(.blocked(url, reason))
+            return .cancel
+        }
+        if navigationAction.request.httpMethod == "POST",
+           [.reload, .backForward, .formResubmitted].contains(navigationAction.navigationType), let reason = resubmissionGate?() {
             events.publish(.blocked(url, reason))
             return .cancel
         }
