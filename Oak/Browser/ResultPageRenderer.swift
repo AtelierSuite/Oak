@@ -190,7 +190,6 @@ nonisolated enum ResultPageRenderer {
             let line = lines[i]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
-            // Blank line
             if trimmed.isEmpty {
                 i += 1
                 continue
@@ -215,14 +214,12 @@ nonisolated enum ResultPageRenderer {
                 continue
             }
 
-            // ATX heading (# .. ######)
             if let heading = parseHeading(trimmed) {
                 out.append("<h\(heading.level)>\(renderInline(heading.text))</h\(heading.level)>")
                 i += 1
                 continue
             }
 
-            // Horizontal rule
             if isHorizontalRule(trimmed) {
                 out.append("<hr>")
                 i += 1
@@ -246,7 +243,6 @@ nonisolated enum ResultPageRenderer {
                 continue
             }
 
-            // Blockquote
             if trimmed.hasPrefix(">") {
                 var quoteLines: [String] = []
                 while i < lines.count {
@@ -261,7 +257,6 @@ nonisolated enum ResultPageRenderer {
                 continue
             }
 
-            // Unordered list
             if let firstItem = parseUnorderedItem(trimmed) {
                 var items = [firstItem]
                 i += 1
@@ -303,7 +298,6 @@ nonisolated enum ResultPageRenderer {
                 continue
             }
 
-            // Paragraph
             var paraLines = [trimmed]
             i += 1
             while i < lines.count {

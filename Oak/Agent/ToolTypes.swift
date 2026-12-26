@@ -1,7 +1,7 @@
 import Foundation
 
 /// Describes a tool offered to the model.
-nonisolated struct ToolSpec: Sendable, Hashable, Codable {
+nonisolated struct ToolSpec: Sendable, Hashable {
     let name: String
     let description: String
     let inputSchema: JSONSchema

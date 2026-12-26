@@ -7,7 +7,7 @@ struct BrowserScreen: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        content
+        TabbedBrowser()
         .sheet(item: Bindable(app).presentedSheet) { sheet in
             MenuSheetContent(sheet: sheet)
                 .environment(app)
@@ -30,12 +30,6 @@ struct BrowserScreen: View {
             ScreenshotStage.stageIfRequested(app: app)
             #endif
         }
-    }
-}
-
-private extension BrowserScreen {
-    var content: some View {
-        TabbedBrowser()
     }
 }
 

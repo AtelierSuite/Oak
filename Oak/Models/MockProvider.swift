@@ -37,27 +37,22 @@ final class MockProvider: AgentModelProvider, Sendable {
     let capabilities: ProviderCapabilities
     private let steps: [Step]
     private let state = Mutex<(index: Int, requests: [Request])>((0, []))
-    private let availability: Availability
     /// Thrown instead of a turn, keyed by turn index (for error tests).
     private let errors: [Int: ProviderError]
 
     init(name: String = "mock",
          id: ProviderID? = nil,
-         capabilities: ProviderCapabilities = ProviderCapabilities(supportsImages: true, contextTokens: 200_000, supportsEffort: false),
-         availability: Availability = .available,
+         capabilities: ProviderCapabilities = ProviderCapabilities(supportsImages: true, contextTokens: 200_000),
          errors: [Int: ProviderError] = [:],
          steps: [Step]) {
         self.id = id ?? .mock(name)
         self.capabilities = capabilities
         self.steps = steps
-        self.availability = availability
         self.errors = errors
     }
 
     var requests: [Request] { state.withLock { $0.requests } }
     var turnCount: Int { state.withLock { $0.index } }
-
-    func isAvailable() async -> Availability { availability }
 
     func respond(to conversation: AgentConversation, tools: [ToolSpec], system: String) -> AsyncThrowingStream<ProviderEvent, Error> {
         let index: Int = state.withLock { s in
@@ -82,7 +77,6 @@ final class MockProvider: AgentModelProvider, Sendable {
 // MARK: - Script helpers
 
 extension MockProvider {
-    /// A turn that calls tools.
     static func tools(_ calls: [(String, JSONValue)], text: String? = nil) -> Step {
         { conv in
             var events: [ProviderEvent] = []
@@ -100,7 +94,6 @@ extension MockProvider {
         tools([(name, input)], text: text)
     }
 
-    /// A final answer.
     static func answer(_ text: String) -> Step {
         { _ in [.textDelta(text), .turnEnded(.endTurn)] }
     }
@@ -108,7 +101,6 @@ extension MockProvider {
     /// A turn produced from the conversation (e.g. reading a ref out of the last snapshot).
     static func dynamic(_ body: @escaping @Sendable (AgentConversation) -> [ProviderEvent]) -> Step { body }
 
-    /// The text of the most recent tool result.
     static func lastToolResultText(_ conv: AgentConversation) -> String {
         conv.messages.last?.toolResults.map(\.joinedText).joined(separator: "\n") ?? ""
     }

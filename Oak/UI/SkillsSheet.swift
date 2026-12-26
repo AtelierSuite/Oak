@@ -221,7 +221,7 @@ private struct SkillDetailView: View {
                     .accessibilityIdentifier("runSkill")
                 }
                 Section("Instructions") {
-                    Text(Self.render(app.skills.skillMarkdown(skill.name) ?? skill.body))
+                    Text(AnswerCard.render(app.skills.skillMarkdown(skill.name) ?? skill.body))
                         .textSelection(.enabled)
                 }
                 Section("Details") {
@@ -267,11 +267,6 @@ private struct SkillDetailView: View {
         } else {
             ContentUnavailableView("Skill removed", systemImage: "puzzlepiece.extension")
         }
-    }
-
-    static func render(_ markdown: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
     }
 }
 

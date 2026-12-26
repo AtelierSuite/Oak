@@ -429,7 +429,7 @@ private struct WebScrollEdge: ViewModifier {
 
     func body(content: Content) -> some View {
         if let webView {
-            content.scrollEdgeEffect(over: webView.scrollView, edge: .bottom)
+            content.scrollEdgeEffect(over: webView.scrollView)
         } else {
             content
         }

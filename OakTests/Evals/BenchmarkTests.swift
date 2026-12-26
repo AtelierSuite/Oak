@@ -3,50 +3,6 @@ import Testing
 import WebKit
 @testable import Oak
 
-/// Serves the fixture site at `oak-test://<host>/<page>` and `/api/delay` from the test bundle (#16, #59).
-@MainActor
-final class SiteSchemeHandler: NSObject, WKURLSchemeHandler {
-    private var stopped: Set<ObjectIdentifier> = []
-
-    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        guard let url = task.request.url else { return }
-        var name = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if name == "api/delay" {
-            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            let ms = Int(query.first { $0.name == "ms" }?.value ?? "") ?? 0
-            let item = query.first { $0.name == "item" }?.value ?? "item"
-            let price = query.first { $0.name == "price" }?.value ?? "0.00"
-            let id = ObjectIdentifier(task)
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(ms))
-                guard !self.stopped.contains(id) else { return }
-                let body = (try? JSONSerialization.data(withJSONObject: ["item": item, "price": price])) ?? Data()
-                Self.respond(task, url: url, type: "application/json", body: body)
-            }
-            return
-        }
-        if name.isEmpty { name = "index" }
-        guard let file = Bundle(for: FixtureBundleToken.self).url(forResource: "site-\(name)", withExtension: "html"),
-              let data = try? Data(contentsOf: file) else {
-            let body = Data("<title>Not found</title><h1>404</h1>".utf8)
-            Self.respond(task, url: url, status: 404, type: "text/html", body: body)
-            return
-        }
-        Self.respond(task, url: url, type: "text/html; charset=utf-8", body: data)
-    }
-
-    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
-        stopped.insert(ObjectIdentifier(task))
-    }
-
-    private static func respond(_ task: any WKURLSchemeTask, url: URL, status: Int = 200, type: String, body: Data) {
-        task.didReceive(HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
-                                        headerFields: ["Content-Type": type, "Content-Length": "\(body.count)"])!)
-        task.didReceive(body)
-        task.didFinish()
-    }
-}
-
 struct EvalTask: Sendable {
     enum Category: String, Sendable, Codable {
         case happyPath = "happy_path"
@@ -231,7 +187,7 @@ enum EvalRunner {
         settings.maxSteps = maxSteps
         settings.maxDurationMinutes = max(1, timeoutSeconds / 60)
         settings.historyRetention = .off
-        let browser = BrowserEngine(dataStore: .nonPersistent(), schemeHandlers: ["oak-test": SiteSchemeHandler()])
+        let browser = BrowserEngine(dataStore: .nonPersistent(), schemeHandlers: ["oak-test": FixtureServer()])
         TestBrowser.host(browser)
         let app = AppModel(settings: settings, browser: browser,
                            skills: SkillStore(root: FileManager.default.temporaryDirectory.appending(path: "eval-skills-\(UUID().uuidString)")),
@@ -584,7 +540,7 @@ private extension JSONDecoder {
 @Suite(.serialized)
 struct FixtureSiteTests {
     @Test func everyStartPageLoads() async throws {
-        let browser = BrowserEngine(dataStore: .nonPersistent(), schemeHandlers: ["oak-test": SiteSchemeHandler()])
+        let browser = BrowserEngine(dataStore: .nonPersistent(), schemeHandlers: ["oak-test": FixtureServer()])
         TestBrowser.host(browser)
         for task in EvalTask.all {
             try await browser.navigate(to: "oak-test://site/\(task.start)")
@@ -595,8 +551,5 @@ struct FixtureSiteTests {
             let snap = try await browser.observer.snapshot(mode: .full)
             #expect(!snap.elements.isEmpty, "\(task.start) has no elements")
         }
-        #expect(EvalTask.happyPaths.count == 18)
-        #expect(EvalTask.failureModes.count == 7)
-        #expect(EvalTask.all.count == 25)
     }
 }

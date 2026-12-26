@@ -503,7 +503,6 @@
         ", scroll " + Math.round(se.scrollLeft) + "," + Math.round(se.scrollTop) +
         " of " + se.scrollWidth + "x" + se.scrollHeight,
     ];
-    if (options.dialog) { header.push("Pending dialog: " + options.dialog); }
     if (compact && !options.bare) { header.push("(compact: viewport only)"); }
     const lines = [];
     let used = header.join("\n").length;
@@ -695,8 +694,7 @@
     } else {
       el = document.querySelector("main, [role=main], article") || document.body;
     }
-    const clone = el;
-    let text = cleanText(clone.innerText != null ? clone.innerText : clone.textContent);
+    let text = cleanText(el.innerText != null ? el.innerText : el.textContent);
     const max = maxChars || 4000;
     let truncated = false;
     if (text.length > max) { text = text.slice(0, max); truncated = true; }
@@ -935,10 +933,9 @@
   }
 
   function nativeSetValue(el, value) {
-    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const view = el.ownerDocument.defaultView;
-    const realProto = el.tagName === "TEXTAREA" ? view.HTMLTextAreaElement.prototype : view.HTMLInputElement.prototype;
-    const desc = Object.getOwnPropertyDescriptor(realProto, "value") || Object.getOwnPropertyDescriptor(proto, "value");
+    const proto = el.tagName === "TEXTAREA" ? view.HTMLTextAreaElement.prototype : view.HTMLInputElement.prototype;
+    const desc = Object.getOwnPropertyDescriptor(proto, "value");
     desc.set.call(el, value);
     el.dispatchEvent(new view.Event("input", { bubbles: true }));
     el.dispatchEvent(new view.Event("change", { bubbles: true }));
@@ -999,12 +996,6 @@
     return { ok: true, kind: "text", value: v.length > 500 ? v.slice(-500) : v };
   }
 
-  const KEY_CODES = {
-    Enter: "Enter", Tab: "Tab", Escape: "Escape", Backspace: "Backspace", Delete: "Delete", Space: "Space",
-    ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight",
-    Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
-  };
-
   function focusables(doc) {
     return Array.from(doc.querySelectorAll("a[href], button, input, select, textarea, [tabindex], [contenteditable]"))
       .filter(e => !e.disabled && e.tabIndex >= 0 && e.getClientRects().length && (e.type || "") !== "hidden");
@@ -1015,7 +1006,7 @@
     const el = deepActiveElement() || document.body;
     const view = el.ownerDocument.defaultView;
     const key = combo.key === "Space" ? " " : combo.key;
-    const code = KEY_CODES[combo.key] || (key.length === 1 ? (/[a-z]/i.test(key) ? "Key" + key.toUpperCase() : /[0-9]/.test(key) ? "Digit" + key : "") : key);
+    const code = combo.key === "Space" ? "Space" : key.length === 1 ? (/[a-z]/i.test(key) ? "Key" + key.toUpperCase() : /[0-9]/.test(key) ? "Digit" + key : "") : key;
     const init = { key, code, bubbles: true, cancelable: true, composed: true,
                    ctrlKey: !!combo.ctrl, altKey: !!combo.alt, shiftKey: !!combo.shift, metaKey: !!combo.meta };
     const notCancelled = el.dispatchEvent(new view.KeyboardEvent("keydown", init));
@@ -1390,7 +1381,6 @@
         if (!submitted && typeof btn.click === "function") { btn.click(); submitted = true; }
       }
     }
-    secret = null;
     return { ok: true, submitted };
   }
 
@@ -1444,10 +1434,6 @@
     try { void window.parent.document.documentElement; return true; } catch (e) { return false; }
   }
 
-  function frameState() {
-    return { key: frameKey, url: location.href, origin: location.origin, title: document.title };
-  }
-
   if (!frameIsReachable()) {
     try { window.webkit.messageHandlers.oakFrame.postMessage({ key: frameKey, url: location.href }); } catch (e) {}
   }
@@ -1495,8 +1481,8 @@
     value: Object.freeze({
       version: 1,
       refFor, resolve, rectOf, inViewport, accessibleName, implicitRole, isSecretField,
-      deepActiveElement, deepQuery, snapshot, find, extract, readText, selectedText, checkAny, elementAtPoint, clip,
-      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, takeReresolved, beginAction, finishAction, fieldValue, frameState, describe,
+      deepActiveElement, deepQuery, snapshot, find, extract, readText, selectedText, checkAny, elementAtPoint, actionInfo, clip,
+      prepare, hover, click, type, press, scroll: scrollAction, selectOption, pageState, quiet, markChanges, changes, takeReresolved, beginAction, finishAction, fieldValue, describe,
       secretTargetInfo, fillSecret, secretGuard,
     }),
     writable: false, configurable: false, enumerable: false,

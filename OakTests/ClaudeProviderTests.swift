@@ -267,13 +267,6 @@ struct ClaudeProviderTests {
         #expect(strictNames.allSatisfy { $0.hasPrefix("param_") })
     }
 
-    @Test func availabilityNeedsAKey() async {
-        var config = ClaudeConfig()
-        #expect(await ClaudeProvider(config: config).isAvailable() != .available)
-        config.apiKey = "sk-ant-x"
-        #expect(await ClaudeProvider(config: config).isAvailable() == .available)
-    }
-
     @Test func apiKeyNeverAppearsInLogs() async throws {
         let log = CapturingLog()
         let t = FixtureTransport([

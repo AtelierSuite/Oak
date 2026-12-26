@@ -56,13 +56,12 @@ struct SkillParserTests {
         }
     }
 
-    @Test func sampleSkillParses() throws {
-        // examples/skills/hello-oak/SKILL.md (copied at test time by path).
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "examples/skills/hello-oak/SKILL.md")
-        if let text = try? String(contentsOf: url, encoding: .utf8) {
-            #expect(try SkillParser.parse(text).name == "hello-oak")
-        }
+    static let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: repoRoot.path), "needs the source tree"))
+    func sampleSkillParses() throws {
+        let text = try String(contentsOf: Self.repoRoot.appending(path: "examples/skills/hello-oak/SKILL.md"), encoding: .utf8)
+        #expect(try SkillParser.parse(text).name == "hello-oak")
     }
 }
 
@@ -210,7 +209,6 @@ struct SkillStoreTests {
         app.runSkill("greet", arguments: "Ada")
         await app.session.waitUntilFinished()
         #expect(mock.requests.first?.conversation.messages.first?.text == "<skill name=\"greet\">\nStep 1.\n</skill>\n\nArguments: Ada")
-        #expect(app.session.activeSkill?.name == "greet")
     }
 
     @Test func exampleSkillsParseAndInstall() throws {

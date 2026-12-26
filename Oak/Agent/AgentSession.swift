@@ -76,7 +76,7 @@ final class AgentSession {
     // Configuration
     @ObservationIgnored var maxSteps = 40
     @ObservationIgnored var maxDuration: Duration = .seconds(600)
-    @ObservationIgnored let registry: ToolRegistry
+    @ObservationIgnored let registry = ToolRegistry(BrowserTools.all() + InteractionTools.all() + TaskMemoryTools.all() + [HandoffTools.requestUserAction, SecretTools.requestSecret, SkillTools.loadSkill])
     @ObservationIgnored let redactor = Redactor()
     @ObservationIgnored var hygiene = ContextHygiene()
 
@@ -109,21 +109,13 @@ final class AgentSession {
         didSet { if isRunning != oldValue { ScreenAwake.set(isRunning) } }
     }
 
-    init(registry: ToolRegistry? = nil) {
-        self.registry = registry ?? ToolRegistry(BrowserTools.all() + InteractionTools.all() + TaskMemoryTools.all() + [HandoffTools.requestUserAction, SecretTools.requestSecret, SkillTools.loadSkill])
-    }
-
     // MARK: Lifecycle
-
-    /// The skill the current task runs (`/name`); its `allowed-domains` scope navigation (#15).
-    private(set) var activeSkill: Skill?
 
     /// Starts a task on the selected model. `continuing` keeps the last task's conversation and
     /// transcript, for a follow-up prompt.
     func start(prompt: String, skill: Skill? = nil, continuing: Bool = false, selectedText: String? = nil) {
         let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty, !isRunning else { return }
-        activeSkill = skill
         warnedBudget = false
         verification = VerificationTracker()
         let continuing = continuing && skill == nil && !conversation.messages.isEmpty
@@ -205,10 +197,9 @@ final class AgentSession {
         return true
     }
 
-    /// Adds any pending steering messages to the conversation. Returns whether there were any.
-    @discardableResult
-    private func applySteering() -> Bool {
-        guard !pendingSteering.isEmpty else { return false }
+    /// Adds any pending steering messages to the conversation.
+    private func applySteering() {
+        guard !pendingSteering.isEmpty else { return }
         for message in pendingSteering {
             transcript.append(.userPrompt(message))
             conversation.append(AgentMessage(role: .user, content: [.text(
@@ -217,7 +208,6 @@ final class AgentSession {
         pendingSteering = []
         steerRequested = false
         statusText = String(localized: "Reading your message…")
-        return true
     }
 
     /// The transcript records every host visited during the task (#15).

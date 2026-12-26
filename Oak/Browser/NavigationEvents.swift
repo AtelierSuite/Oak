@@ -15,11 +15,9 @@ nonisolated enum NavigationEvent: Sendable, Equatable {
 final class NavigationEventHub {
     private var continuations: [UUID: AsyncStream<NavigationEvent>.Continuation] = [:]
     private(set) var counter = 0
-    private(set) var lastEvent: NavigationEvent?
 
     func publish(_ event: NavigationEvent) {
         counter += 1
-        lastEvent = event
         for c in continuations.values { c.yield(event) }
     }
 

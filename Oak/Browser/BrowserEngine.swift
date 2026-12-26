@@ -389,14 +389,6 @@ final class BrowserEngine: NSObject {
         #endif
     }
 
-    /// Loads the bundled welcome page as `about:blank`.
-    func loadWelcomePage() {
-        lastResultPage = nil
-        guard let url = Bundle.main.url(forResource: "welcome", withExtension: "html"),
-              let html = try? String(contentsOf: url, encoding: .utf8) else { return }
-        webView.loadHTMLString(html, baseURL: Self.welcomeURL)
-    }
-
     /// Renders a Markdown `ResultPage` as a styled webpage in the active WebView.
     func loadResultPage(_ page: ResultPage) async {
         lastResultPage = page

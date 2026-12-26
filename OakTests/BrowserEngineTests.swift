@@ -107,7 +107,7 @@ struct BrowserEngineTests {
             let pixel = Self.pixel(image, at: px)
             #expect(abs(pixel.0 - rgb.0) < 40 && abs(pixel.1 - rgb.1) < 40 && abs(pixel.2 - rgb.2) < 40,
                     "screenshot pixel at \(name) centre is \(pixel)")
-            let hit = try await engine.observer.element(atCSSPoint: shot.cssPoint(fromScreenshot: px))
+            let hit = try await engine.observer.element(atCSSPoint: CGPoint(x: px.x * shot.cssPerPixel, y: px.y * shot.cssPerPixel))
             #expect(hit?.ref == el.ref)
         }
     }

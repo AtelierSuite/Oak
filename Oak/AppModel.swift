@@ -123,10 +123,6 @@ final class AppModel {
     /// Overrides the router with a fixed provider (tests and fixtures).
     @ObservationIgnored var providerResolver: (@MainActor () async -> (any AgentModelProvider)?)?
 
-    func resolveProvider() async -> (any AgentModelProvider)? {
-        await providerResolver?()
-    }
-
     /// The system prompt: the stable main prompt, then the skills index as a separate block
     /// (its own cache breakpoint for Claude, #8/#12).
     var systemPrompt: String {

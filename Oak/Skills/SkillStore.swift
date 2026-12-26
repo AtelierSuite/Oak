@@ -108,7 +108,6 @@ final class SkillStore {
         save()
     }
 
-    /// The full `SKILL.md` text.
     func skillMarkdown(_ name: String) -> String? {
         try? String(contentsOf: root.appending(path: name).appending(path: "SKILL.md"), encoding: .utf8)
     }

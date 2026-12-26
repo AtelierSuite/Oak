@@ -8,11 +8,6 @@ import Foundation
 /// held until the message ends: after a mid-stream server-side fallback, calls made before the
 /// `fallback` block belong to the declined attempt and must not run.
 nonisolated struct ClaudeStreamParser {
-    enum Outcome: Equatable {
-        case events([ProviderEvent])
-        case finished
-    }
-
     struct StreamError: Error, Equatable {
         let type: String
         let message: String
@@ -35,29 +30,29 @@ nonisolated struct ClaudeStreamParser {
     private(set) var emittedContent = false
     private(set) var appliedContextEdits: [JSONValue] = []
 
-    /// Feeds one SSE line. Returns events to yield, or `.finished` at `message_stop`.
-    mutating func consume(line: String) throws -> Outcome {
-        guard line.hasPrefix("data:") else { return .events([]) } // `event:` lines and blanks
+    /// Feeds one SSE line. Returns events to yield.
+    mutating func consume(line: String) throws -> [ProviderEvent] {
+        guard line.hasPrefix("data:") else { return [] } // `event:` lines and blanks
         let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-        guard !payload.isEmpty, let json = try? JSONValue.parse(payload) else { return .events([]) }
+        guard !payload.isEmpty, let json = try? JSONValue.parse(payload) else { return [] }
         return try consume(json)
     }
 
-    mutating func consume(_ json: JSONValue) throws -> Outcome {
+    mutating func consume(_ json: JSONValue) throws -> [ProviderEvent] {
         switch json["type"]?.stringValue {
         case "message_start":
             let m = json["message"]
             model = m?["model"]?.stringValue
             if let u = m?["usage"] { usage = Self.usage(u) }
-            return .events([])
+            return []
 
         case "content_block_start":
-            guard let index = json["index"]?.intValue, let block = json["content_block"] else { return .events([]) }
+            guard let index = json["index"]?.intValue, let block = json["content_block"] else { return [] }
             switch block["type"]?.stringValue {
             case "text":
                 blocks[index] = .text
                 let initial = block["text"]?.stringValue ?? ""
-                if !initial.isEmpty { emittedContent = true; return .events([.textDelta(initial)]) }
+                if !initial.isEmpty { emittedContent = true; return [.textDelta(initial)] }
             case "thinking":
                 blocks[index] = .thinking(text: block["thinking"]?.stringValue ?? "", signature: block["signature"]?.stringValue ?? "")
             case "tool_use":
@@ -70,19 +65,19 @@ nonisolated struct ClaudeStreamParser {
                 // redacted_thinking and any block type we don't know: keep verbatim.
                 blocks[index] = .passthrough(block)
             }
-            return .events([])
+            return []
 
         case "content_block_delta":
-            guard let index = json["index"]?.intValue, let delta = json["delta"] else { return .events([]) }
+            guard let index = json["index"]?.intValue, let delta = json["delta"] else { return [] }
             switch (blocks[index], delta["type"]?.stringValue) {
             case (.text, "text_delta"):
                 let t = delta["text"]?.stringValue ?? ""
                 emittedContent = true
-                return .events(t.isEmpty ? [] : [.textDelta(t)])
+                return t.isEmpty ? [] : [.textDelta(t)]
             case (.thinking(let text, let sig), "thinking_delta"):
                 let t = delta["thinking"]?.stringValue ?? ""
                 blocks[index] = .thinking(text: text + t, signature: sig)
-                return .events(t.isEmpty ? [] : [.thinkingSummary(t)])
+                return t.isEmpty ? [] : [.thinkingSummary(t)]
             case (.thinking(let text, let sig), "signature_delta"):
                 blocks[index] = .thinking(text: text, signature: sig + (delta["signature"]?.stringValue ?? ""))
             case (.toolUse(let id, let name, let partial), "input_json_delta"):
@@ -90,18 +85,18 @@ nonisolated struct ClaudeStreamParser {
             default:
                 break
             }
-            return .events([])
+            return []
 
         case "content_block_stop":
-            guard let index = json["index"]?.intValue, let block = blocks.removeValue(forKey: index) else { return .events([]) }
+            guard let index = json["index"]?.intValue, let block = blocks.removeValue(forKey: index) else { return [] }
             switch block {
             case .text:
-                return .events([])
+                return []
             case .thinking(let text, let signature):
                 emittedContent = true
                 let payload = WireJSON.object([("type", .string("thinking")), ("thinking", .string(text)),
                                                ("signature", .string(signature))]).data
-                return .events([.opaque(OpaqueBlock(provider: "claude", kind: "thinking", payload: payload))])
+                return [.opaque(OpaqueBlock(provider: "claude", kind: "thinking", payload: payload))]
             case .toolUse(let id, let name, let partial):
                 // Parse with a JSON decoder, never by string matching.
                 let input: JSONValue
@@ -114,11 +109,11 @@ nonisolated struct ClaudeStreamParser {
                 }
                 emittedContent = true
                 pendingCalls.append(ToolCall(id: id, name: name, input: input))
-                return .events([])
+                return []
             case .passthrough(let raw):
                 emittedContent = true
                 let kind = raw["type"]?.stringValue ?? "unknown"
-                return .events([.opaque(OpaqueBlock(provider: "claude", kind: kind, payload: (try? raw.jsonData()) ?? Data()))])
+                return [.opaque(OpaqueBlock(provider: "claude", kind: kind, payload: (try? raw.jsonData()) ?? Data()))]
             }
 
         case "message_delta":
@@ -131,21 +126,21 @@ nonisolated struct ClaudeStreamParser {
                 if let c = u["cache_creation_input_tokens"]?.intValue, c > 0 { usage.cacheCreationInputTokens = c }
             }
             if let edits = json["context_management"]?["applied_edits"]?.arrayValue { appliedContextEdits = edits }
-            return .events([])
+            return []
 
         case "message_stop":
             var events: [ProviderEvent] = pendingCalls.map(ProviderEvent.toolCall)
             pendingCalls.removeAll()
             events.append(.usage(usage))
             events.append(.turnEnded(stopReason ?? .endTurn))
-            return .events(events) // `.finished` follows: the caller ends after yielding these
+            return events
 
         case "error":
             let e = json["error"]
             throw StreamError(type: e?["type"]?.stringValue ?? "error", message: e?["message"]?.stringValue ?? "stream error")
 
         default: // ping and unknown events
-            return .events([])
+            return []
         }
     }
 

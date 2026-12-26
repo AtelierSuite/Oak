@@ -325,8 +325,6 @@ enum BrowserTools {
             }
             args = parsed
         }
-        // Reserved names used by the bridge.
-        args["fn"] = nil
         let value = try await b.bridge.evaluate(try input.requiredString("script"), args: args)
         // Never hand tokens to the model (#15).
         let (text, redacted) = Redactor.redactTokens(JSBridge.truncatedJSON(value))

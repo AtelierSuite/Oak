@@ -118,7 +118,6 @@ struct SecretLeakTests {
                 #expect(!body.contains(f), "request \(i) leaked a secret form: \(f)")
             }
         }
-        // The read-back attempts were blocked or redacted.
         let attempts = mock.requests[3].conversation.messages.last!.toolResults
         #expect(attempts[0].isError && attempts[0].joinedText.contains("blocked: page contains a filled secret"))
         #expect(attempts[1].joinedText.contains(Redactor.marker), "the page echoed the password; the Redactor caught it")
@@ -129,10 +128,8 @@ struct SecretLeakTests {
         #expect(shots[0].isError && shots[0].joinedText.contains("code or PIN is visible"))
         #expect(shots[1].isError)
 
-        // Neither the transcript nor the final answer holds a secret.
         let transcript = app.session.transcript.steps.map { "\($0.kind)" }.joined() + (app.session.finalAnswer ?? "")
         for f in forbidden where f.count >= 4 { #expect(!transcript.contains(f)) }
-        // Secrets are forgotten when the task ends.
         #expect(!app.session.redactor.hasSecrets)
     }
 

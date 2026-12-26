@@ -24,12 +24,7 @@ final class Redactor {
 
     /// Zeroes and forgets every secret (task end).
     func clear() {
-        for i in secrets.indices {
-            secrets[i].withUnsafeMutableBytes { buf in
-                guard let base = buf.baseAddress else { return }
-                memset_s(base, buf.count, 0, buf.count)
-            }
-        }
+        for i in secrets.indices { SecretVault.zero(&secrets[i]) }
         secrets.removeAll()
     }
 

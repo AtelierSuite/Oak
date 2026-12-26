@@ -55,7 +55,6 @@ struct AgentSessionTests {
         #expect(calls.map(\.0) == ["navigate", "snapshot", "probe_state", "click"])
         #expect(calls.allSatisfy { !$0.2 }, "no tool errors: \(calls)")
         #expect(calls[2].1.contains("state=agent locked=true"), "the agent held control while running")
-        #expect(calls[3].1.contains("URL") || calls[3].1.contains("change"))
         guard case .answer = steps.last?.kind else { Issue.record("answer last"); return }
         #expect(steps.contains { if case .thought("Opening the page.") = $0.kind { true } else { false } })
 

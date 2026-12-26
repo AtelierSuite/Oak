@@ -25,7 +25,6 @@ nonisolated extension JSONValue {
     }
     var arrayValue: [JSONValue]? { if case .array(let a) = self { a } else { nil } }
     var objectValue: [String: JSONValue]? { if case .object(let o) = self { o } else { nil } }
-    var isNull: Bool { self == .null }
 
     subscript(key: String) -> JSONValue? {
         objectValue?[key]

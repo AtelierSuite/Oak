@@ -1,6 +1,5 @@
 import Foundation
 
-/// Identifies a model provider.
 nonisolated enum ProviderID: Sendable, Hashable, Codable, CustomStringConvertible {
     /// Apple Private Cloud Compute.
     case apple
@@ -23,28 +22,16 @@ nonisolated enum ProviderID: Sendable, Hashable, Codable, CustomStringConvertibl
 nonisolated struct ProviderCapabilities: Sendable, Hashable {
     var supportsImages: Bool
     var contextTokens: Int
-    var supportsEffort: Bool
     /// Whether the provider prefers compact page snapshots (small context windows).
-    var prefersCompactSnapshots: Bool
+    var prefersCompactSnapshots = false
     /// The provider trims old tool results itself (Claude server-side context editing), so the
     /// session must not rewrite history: preserved thinking rejects edited prefixes (#8).
-    var managesContextServerSide: Bool
-
-    init(supportsImages: Bool, contextTokens: Int, supportsEffort: Bool, prefersCompactSnapshots: Bool = false,
-         managesContextServerSide: Bool = false) {
-        self.supportsImages = supportsImages
-        self.contextTokens = contextTokens
-        self.supportsEffort = supportsEffort
-        self.prefersCompactSnapshots = prefersCompactSnapshots
-        self.managesContextServerSide = managesContextServerSide
-    }
+    var managesContextServerSide = false
 }
 
 nonisolated enum Availability: Sendable, Hashable {
     case available
     case unavailable(reason: String)
-
-    var isAvailable: Bool { self == .available }
 }
 
 nonisolated enum StopReason: String, Sendable, Hashable, Codable {
@@ -121,7 +108,6 @@ nonisolated enum ProviderError: Error, Sendable, Hashable, LocalizedError {
 protocol AgentModelProvider: Sendable {
     var id: ProviderID { get }
     var capabilities: ProviderCapabilities { get }
-    func isAvailable() async -> Availability
     func respond(to conversation: AgentConversation,
                  tools: [ToolSpec],
                  system: String) -> AsyncThrowingStream<ProviderEvent, Error>

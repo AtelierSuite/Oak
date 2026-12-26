@@ -74,51 +74,15 @@ nonisolated extension JSONSchema {
         }
         return .object(out)
     }
-
-    /// Parses the subset of JSON Schema that `jsonValue` produces.
-    init(jsonValue v: JSONValue) throws {
-        let d = v["description"]?.stringValue
-        switch v["type"]?.stringValue {
-        case "string":
-            self = .string(description: d, enumValues: v["enum"]?.arrayValue?.compactMap(\.stringValue))
-        case "integer":
-            self = .integer(description: d, minimum: v["minimum"]?.intValue, maximum: v["maximum"]?.intValue)
-        case "number": self = .number(description: d)
-        case "boolean": self = .boolean(description: d)
-        case "array":
-            guard let items = v["items"] else { throw JSONSchemaError.invalidSchema("array without items") }
-            self = .array(items: try JSONSchema(jsonValue: items), description: d)
-        case "object":
-            let required = Set(v["required"]?.arrayValue?.compactMap(\.stringValue) ?? [])
-            let props = try (v["properties"]?.objectValue ?? [:])
-                .sorted { $0.key < $1.key }
-                .map { Property($0.key, try JSONSchema(jsonValue: $0.value), required: required.contains($0.key)) }
-            self = .object(properties: props, description: d)
-        default:
-            throw JSONSchemaError.invalidSchema("unsupported type \(v["type"]?.jsonString ?? "nil")")
-        }
-    }
-}
-
-nonisolated extension JSONSchema: Codable {
-    init(from decoder: any Decoder) throws {
-        try self.init(jsonValue: try JSONValue(from: decoder))
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        try jsonValue.encode(to: encoder)
-    }
 }
 
 // MARK: - Validation
 
 nonisolated enum JSONSchemaError: Error, Equatable, LocalizedError {
-    case invalidSchema(String)
     case validation(path: String, message: String)
 
     var errorDescription: String? {
         switch self {
-        case .invalidSchema(let m): "Invalid schema: \(m)"
         case .validation(let path, let m): "Invalid input at \(path.isEmpty ? "root" : path): \(m)"
         }
     }

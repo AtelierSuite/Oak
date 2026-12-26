@@ -54,9 +54,8 @@ nonisolated enum ZipArchive {
 
     /// Rejects absolute paths, `..` segments and backslashes (zip-slip).
     static func safePath(_ path: String) throws -> String {
-        let p = path.replacingOccurrences(of: "\\", with: "/")
-        guard !p.hasPrefix("/"), !p.contains("\0") else { throw SkillError.unsafePath(path) }
-        let parts = p.split(separator: "/", omittingEmptySubsequences: true)
+        guard !path.hasPrefix("/"), !path.contains("\0") else { throw SkillError.unsafePath(path) }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true)
         guard !parts.isEmpty, !parts.contains(where: { $0 == ".." || $0 == "." }), !path.contains("\\") else {
             throw SkillError.unsafePath(path)
         }

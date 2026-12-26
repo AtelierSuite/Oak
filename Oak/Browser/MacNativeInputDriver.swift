@@ -6,14 +6,11 @@ import WebKit
 /// macOS input via `NSEvent`s sent straight to the web view's responder methods (#5).
 ///
 /// WebKit treats these as user input, so the page sees `isTrusted == true` events (verified
-/// by the spike; see `NativeInputSpike`). Because we call the responder methods directly they
+/// by the spike; see `DebugHarness.nativeInputSpike`). Because we call the responder methods directly they
 /// bypass the user-input lock from #6, which works through hit-testing.
 /// Element resolution, scrolling into view, cover checks, settling and diffs are shared with
 /// the JS driver. Scroll, select and hover use the JS path (synthesized mouse moves don't reach
 /// WebKit, so hover events would be lost).
-///
-/// Spike result (macOS 27.2 VM): mousedown/mouseup/click/pointer events, keydown/keyup and
-/// beforeinput/input all arrive with `isTrusted == true`; a button gated on a trusted click works.
 @MainActor
 final class MacNativeInputDriver: JSInputDriver {
     private var eventNumber = 1000
@@ -30,9 +27,6 @@ final class MacNativeInputDriver: JSInputDriver {
             return ["ok": true]
         }
     }
-
-    // Hover stays on the JS path: the spike showed WebKit ignores synthesized `mouseMoved`
-    // events (sent to the view or through the window), so native hover has no effect.
 
     override func press(_ keys: KeyCombo) async throws -> ActionReport {
         guard let key = Self.keyInfo(for: keys.key) else { return try await super.press(keys) }

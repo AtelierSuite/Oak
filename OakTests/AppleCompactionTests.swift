@@ -119,7 +119,6 @@ struct AppleCompactionTests {
                     isOverflow: @escaping @Sendable (any Error) -> Bool = { $0 as? ProviderError == .contextOverflow },
                     fake: FakeSessions,
                     session: @escaping @Sendable (Int, String, ToolExecutor) async throws -> Void) async throws {
-        let compactions = Counter()
         try await AppleCompaction.run(
             task: "Read every article", history: history, compactor: compactor,
             executor: { call in
@@ -127,7 +126,6 @@ struct AppleCompactionTests {
                 return .text("Article \(call.id): " + String(repeating: "lorem ipsum ", count: 300), callID: call.id)
             },
             isContextOverflow: isOverflow,
-            onCompact: { _ in compactions.increment() },
             session: { prompt, executor in
                 let index = fake.prompts.withLock { $0.append(prompt); return $0.count - 1 }
                 try await session(index, prompt, executor)
