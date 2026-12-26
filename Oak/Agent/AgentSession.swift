@@ -580,13 +580,15 @@ final class AgentSession {
 
     /// Loads any staged result page into the browser right before finishing the task.
     private func presentStagedResultPageIfNeeded() async {
-        guard let page = stagedResultPage else { return }
+        guard !Task.isCancelled, let page = stagedResultPage else { return }
         stagedResultPage = nil
         statusText = String(localized: "Presenting result page…")
         await app?.browser.loadResultPage(page)
     }
 
+    // `stop()` already ended a cancelled task, and another may be running by now.
     private func finish(answer: String) {
+        guard !Task.isCancelled else { return }
         let answer = redactor.redact(answer)
         transcript.append(.answer(answer), provider: activeProvider)
         finalAnswer = answer
@@ -596,6 +598,7 @@ final class AgentSession {
     }
 
     private func finish(error message: String) {
+        guard !Task.isCancelled else { return }
         let message = redactor.redact(message)
         transcript.append(.error(message), provider: activeProvider)
         finalAnswer = "⚠️ " + message
