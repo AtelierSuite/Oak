@@ -110,9 +110,12 @@ final class AppModel {
         session.app = self
         session.registry.gates.append(SecretTools.gate(app: self))
         session.registry.gates.append(Guardrails.actionGate(app: self))
-        browser.resubmissionGate = { [weak self] in
-            guard let self, self.arbiter.state == .agent, !self.session.consumeApproval() else { return nil }
-            return Guardrails.resubmissionMessage
+        browser.resubmissionGate = { [weak self] url, operation in
+            guard let self, self.arbiter.state == .agent else { return nil }
+            guard !operation.isEmpty else { return Guardrails.resubmissionMessage }
+            let action = Guardrails.Action("POST", input: .string(operation),
+                                           finding: .address(url.absoluteString), browser: self.browser)
+            return self.session.authorize(action) ? nil : Guardrails.resubmissionMessage
         }
         handoff.onWaitingChanged = { [weak session] waiting in session?.setWaitingForUser(waiting) }
         browser.onAskAboutSelection = { [weak self] in self?.askAboutSelection() }

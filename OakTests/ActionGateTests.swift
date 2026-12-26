@@ -236,19 +236,56 @@ struct ActionGateTests {
         try app.browser.resolveDialog(accept: false, text: nil)
     }
 
-    @Test func anApprovalCoversOneActionAndItsOwnDialogOnly() async throws {
+    private func decide(_ app: AppModel, approve: Bool) async throws {
+        let confirmation = Task { await app.session.confirm("Review action") }
+        for _ in 0..<100 where app.session.pendingConfirmation == nil { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(app.session.pendingConfirmation != nil)
+        app.session.answerConfirmation(approve)
+        #expect(await confirmation.value == approve)
+    }
+
+    @Test func approvalIsBoundToOneActionAndDocument() async throws {
+        let app = try await makeApp("<button id=t>Delete</button><button id=b>Buy</button>")
+        let delete: JSONValue = ["ref": try await ref(app, "#t")]
+        let buy: JSONValue = ["ref": try await ref(app, "#b")]
+        #expect(await verdict(app, "click", delete) != nil)
+        try await decide(app, approve: true)
+        #expect(await verdict(app, "click", buy) != nil)
+        #expect(await verdict(app, "click", delete) != nil)
+        try await decide(app, approve: true)
+        #expect(await verdict(app, "click", delete) == nil)
+        #expect(await verdict(app, "click", delete) != nil)
+        try await decide(app, approve: true)
+        try await app.browser.loadHTML("<button id=t>Delete</button>", baseURL: URL(string: "https://other.test")!)
+        let other: JSONValue = ["ref": try await ref(app, "#t")]
+        #expect(await verdict(app, "click", other) != nil)
+    }
+
+    @Test func approvalCannotMoveToAnotherScriptOrAReplacementButton() async throws {
+        let app = try await makeApp("<button style='width:100px;height:60px'>Buy</button>")
+        let point: JSONValue = ["x": 25, "y": 25]
+        #expect(await verdict(app, "click", point) != nil)
+        try await decide(app, approve: true)
+        _ = try await app.browser.bridge.evaluate("const b = document.querySelector('button'); b.replaceWith(b.cloneNode(true)); return true;")
+        #expect(await verdict(app, "click", point) != nil)
+        #expect(await verdict(app, "eval_js", ["script": "document.forms[0].requestSubmit()"]) != nil)
+        try await decide(app, approve: true)
+        #expect(await verdict(app, "eval_js", ["script": "document.forms[1].requestSubmit()"]) != nil)
+    }
+
+    @Test func decliningADialogCannotInheritAnEarlierApproval() async throws {
         let app = try await makeApp("<button id=t>Delete</button>")
         let delete: JSONValue = ["ref": try await ref(app, "#t")]
-        app.session.answerConfirmation(true)
+        #expect(await verdict(app, "click", delete) != nil)
+        try await decide(app, approve: true)
         #expect(await verdict(app, "click", delete) == nil)
         try await openDialog(app, "Delete this item?")
-        #expect(await verdict(app, "dialog", ["action": "accept"]) == nil, "the user already said yes")
         #expect(await verdict(app, "dialog", ["action": "accept"]) != nil)
+        try await decide(app, approve: false)
+        #expect(await verdict(app, "dialog", ["action": "accept"]) != nil)
+        try await decide(app, approve: true)
+        #expect(await verdict(app, "dialog", ["action": "accept"]) == nil)
         try app.browser.resolveDialog(accept: false, text: nil)
-        #expect(await verdict(app, "click", delete) != nil)
-        app.session.answerConfirmation(true)
-        app.session.answerConfirmation(false)
-        #expect(await verdict(app, "click", delete) != nil, "declining withdraws an unused approval")
     }
 
     @Test func aSubmittedFormIsNotSentAgainByReloading() async throws {
@@ -264,10 +301,15 @@ struct ActionGateTests {
         _ = await BrowserEngine.firstOutcome(in: stream, within: .seconds(10))
         #expect(engine.url?.path == "/delayed")
         var asked = 0
-        engine.resubmissionGate = { asked += 1; return "no" }
+        engine.resubmissionGate = { url, operation in
+            #expect(url.path == "/delayed")
+            #expect(operation == "reload")
+            asked += 1
+            return "no"
+        }
         #expect(await engine.reload() == "no")
         #expect(asked == 1)
-        engine.resubmissionGate = { nil }
+        engine.resubmissionGate = { _, _ in nil }
         #expect(await engine.reload() == nil)
     }
 
@@ -335,7 +377,7 @@ struct ActionGateTests {
         let mock = MockProvider(steps: [
             submit, MockProvider.tool("press_key", ["keys": "Enter"]),
             MockProvider.tool("eval_js", ["script": "document.forms[0].requestSubmit()"]),
-            MockProvider.tool("confirm_action", ["summary": "Buy it"]), submit, submit, MockProvider.answer("Done."),
+            submit, MockProvider.tool("confirm_action", ["summary": "Buy it"]), submit, submit, MockProvider.answer("Done."),
         ])
         app.providerResolver = { mock }
         try await focus(app, "#t")

@@ -1246,6 +1246,13 @@
   }
 
   // action: { kind: click|submit|newline|enter|space|delete|character|option, ref | x, y, option, box }
+  const actionIDs = new WeakMap();
+  let nextActionID = 1;
+  function actionID(el) {
+    if (!actionIDs.has(el)) { actionIDs.set(el, nextActionID++); }
+    return actionIDs.get(el);
+  }
+
   function actionInfo(action) {
     const box = action.box;
     if (box && (Math.abs(window.innerWidth - box.width) > 2 || Math.abs(window.innerHeight - box.height) > 2)) { return { skip: true }; }
@@ -1263,6 +1270,7 @@
     }
     const hit = point && hitTest(point.x, point.y);
 
+    out.targets = [el, hit].filter(Boolean).map(actionID);
     if (action.kind === "option") {
       const option = el && el.tagName === "SELECT" && matchOption(el, action.option);
       if (option) { out.names.push(option.label || option.text); }

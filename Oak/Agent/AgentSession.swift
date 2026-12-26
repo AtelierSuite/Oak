@@ -31,6 +31,7 @@ final class AgentSession {
         let id = UUID()
         let summary: String
         let host: String
+        let action: Guardrails.Action?
     }
 
     /// The outcome of one model turn.
@@ -65,10 +66,9 @@ final class AgentSession {
     private(set) var pendingConfirmation: ActionConfirmation?
     /// A Markdown result page staged by `present_result_page`, displayed in the WebView once done.
     private(set) var stagedResultPage: ResultPage?
-    /// The step at which the user last approved a confirm_action (#15 action gate).
-    private(set) var lastApprovedConfirmationStep: Int?
-    /// The step at which an approval was used, so the page's own "Are you sure?" isn't asked again.
-    private var approvalUsedStep: Int?
+    @ObservationIgnored private var blockedAction: Guardrails.Action?
+    @ObservationIgnored private var approvedAction: Guardrails.Action?
+    @ObservationIgnored private var approvalStep = 0
 
     /// The conversation of the current/last task (provider-neutral).
     private(set) var conversation = AgentConversation()
@@ -139,8 +139,8 @@ final class AgentSession {
         toolErrorCount = 0
         noEffectActionCount = 0
         escalationCount = 0
-        lastApprovedConfirmationStep = nil
-        approvalUsedStep = nil
+        blockedAction = nil
+        clearApproval()
         if !continuing {
             toolNames = [:]
             conversation = AgentConversation()
@@ -612,6 +612,8 @@ final class AgentSession {
         // Save before secrets.endTask() clears the Redactor so no secret can reach disk.
         recordTaskHistory(completed: completed)
         app?.browser.navigationGate = nil
+        blockedAction = nil
+        clearApproval()
         answerPendingPrompts()
         app?.secrets.endTask()
         app?.arbiter.endTask()
@@ -752,37 +754,49 @@ final class AgentSession {
     }
 
     func confirm(_ summary: String) async -> Bool {
+        clearApproval()
         let host = app?.browser.url?.host() ?? ""
+        let action = blockedAction
+        blockedAction = nil
+        let summary = summary + (action.map { "\n" + $0.description } ?? "")
         return await withCheckedContinuation { c in
             confirmationContinuation?.resume(returning: false)
             confirmationContinuation = c
-            pendingConfirmation = ActionConfirmation(summary: summary, host: host)
+            pendingConfirmation = ActionConfirmation(summary: summary, host: host, action: action)
             phase = .waitingForUser
         }
     }
 
     func answerConfirmation(_ approved: Bool) {
+        approvedAction = approved ? pendingConfirmation?.action : nil
         pendingConfirmation = nil
         if isRunning { phase = .working }
-        lastApprovedConfirmationStep = approved ? stepCount : nil
+        approvalStep = stepCount
+        blockedAction = nil
         transcript.append(.notice(approved ? String(localized: "You approved the action.") : String(localized: "You declined the action.")))
         confirmationContinuation?.resume(returning: approved)
         confirmationContinuation = nil
     }
 
-    /// Uses up a recent confirm_action approval (valid for the next few steps), for the #15
-    /// action gate. Returns whether one was available.
-    func consumeApproval() -> Bool {
-        guard let step = lastApprovedConfirmationStep, stepCount - step <= 3 else { return false }
-        lastApprovedConfirmationStep = nil
-        approvalUsedStep = stepCount
-        return true
+    func discardUnrelatedApproval(for name: String) {
+        if ["snapshot", "find", "read_text", "extract", "screenshot"].contains(name) { return }
+        blockedAction = nil
+        if approvedAction?.name == "POST", approvedAction?.input == .string(name) { return }
+        clearApproval()
     }
 
-    /// Whether a page dialog follows directly from an approved action. Covers one dialog.
-    func consumeDialogFollowUp() -> Bool {
-        defer { approvalUsedStep = nil }
-        return approvalUsedStep.map { stepCount - $0 <= 2 } ?? false
+    private func clearApproval() {
+        approvedAction = nil
+    }
+
+    func authorize(_ action: Guardrails.Action) -> Bool {
+        defer { clearApproval() }
+        if approvedAction == action, stepCount - approvalStep <= 3 {
+            blockedAction = nil
+            return true
+        }
+        blockedAction = action
+        return false
     }
 
     /// The phase while a handoff is in progress (#10).

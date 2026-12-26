@@ -83,7 +83,8 @@ final class BrowserEngine: NSObject {
     /// Returns a reason string to block a navigation to `URL`, or nil to allow it (#15 domain scope).
     @ObservationIgnored var navigationGate: ((URL) -> String?)?
     /// Rejects reloading or going back to a page that would send a submitted form again (#15).
-    @ObservationIgnored var resubmissionGate: (() -> String?)?
+    @ObservationIgnored var resubmissionGate: ((URL, String) -> String?)?
+    @ObservationIgnored private var historyOperation: String?
 
     /// Open tabs (#51). Pages' popups (`window.open`, `target=_blank`) get their own tab, so
     /// `window.opener` and `postMessage` back to the opener work. `webView` is the active one;
@@ -446,11 +447,13 @@ final class BrowserEngine: NSObject {
     }
 
     /// These return why the navigation was blocked, if it was.
-    @discardableResult func goBack() async -> String? { await performHistoryNavigation { $0.goBack() } }
-    @discardableResult func goForward() async -> String? { await performHistoryNavigation { $0.goForward() } }
-    @discardableResult func reload() async -> String? { await performHistoryNavigation { $0.reload() } }
+    @discardableResult func goBack() async -> String? { await performHistoryNavigation("go_back") { $0.goBack() } }
+    @discardableResult func goForward() async -> String? { await performHistoryNavigation("go_forward") { $0.goForward() } }
+    @discardableResult func reload() async -> String? { await performHistoryNavigation("reload") { $0.reload() } }
 
-    private func performHistoryNavigation(_ action: (WKWebView) -> WKNavigation?) async -> String? {
+    private func performHistoryNavigation(_ operation: String, _ action: (WKWebView) -> WKNavigation?) async -> String? {
+        historyOperation = operation
+        defer { historyOperation = nil }
         let stream = events.stream()
         guard action(webView) != nil else { return nil }
         do {
@@ -589,7 +592,8 @@ extension BrowserEngine: WKNavigationDelegate {
             return .cancel
         }
         if navigationAction.request.httpMethod == "POST",
-           [.reload, .backForward, .formResubmitted].contains(navigationAction.navigationType), let reason = resubmissionGate?() {
+           [.reload, .backForward, .formResubmitted].contains(navigationAction.navigationType), let gate = resubmissionGate,
+           let reason = gate(url, webView === self.webView && navigationAction.targetFrame?.isMainFrame == true ? historyOperation ?? "" : "") {
             events.publish(.blocked(url, reason))
             return .cancel
         }
@@ -615,7 +619,10 @@ extension BrowserEngine: WKNavigationDelegate {
         recordVisit(webView.url)
         // A new main document: its frames will register again.
         frames[ObjectIdentifier(webView)] = nil
-        (webView as? OakWebView)?.secretFrames.removeAll()
+        if let tab = webView as? OakWebView {
+            tab.secretFrames.removeAll()
+            tab.documentID = UUID()
+        }
         guard webView === self.webView else { return }
         events.publish(.committed(webView.url))
     }

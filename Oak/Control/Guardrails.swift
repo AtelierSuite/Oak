@@ -72,6 +72,38 @@ enum Guardrails {
         }
     }
 
+    struct Action: Equatable {
+        let name: String
+        let input: JSONValue
+        let finding: Finding
+        let tab: Int
+        let document: UUID
+        let url: URL?
+        let frames: [Int]
+        let dialog: UUID?
+        let targets: [JSONValue]
+
+        @MainActor init(_ name: String, input: JSONValue, finding: Finding, browser: BrowserEngine, targets: [JSONValue] = []) {
+            self.targets = targets
+            self.name = name
+            self.input = input
+            self.finding = finding
+            tab = browser.tabID(browser.webView)
+            document = browser.webView.documentID
+            url = browser.webView.url
+            frames = browser.isolatedFrames.map(\.id)
+            dialog = browser.pendingDialog?.id
+        }
+
+        var description: String {
+            switch finding {
+            case .named(let label): "\(name) · \(label.prefix(120))"
+            case .address(let address): "\(name) · \(URL(string: address)?.host() ?? String(address.prefix(120)))"
+            case .unclear: name
+            }
+        }
+    }
+
     static let resubmissionMessage = "Blocked: this would send a submitted form again, which can repeat an order or payment. "
         + "Call confirm_action first, or navigate to the page's address instead."
 
@@ -81,14 +113,19 @@ enum Guardrails {
         { [weak app] call, _ in
             guard let app else { return nil }
             do {
+                if call.name == "confirm_action" { return nil }
                 if ["wait_for", "request_user_action"].contains(call.name),
                    let expression = call.input[call.name == "wait_for" ? "condition" : "until"]?.string("js_true"),
                    !ScriptGuard.isReadExpression(expression) {
                     return "Use a selector, text or URL condition. Arbitrary JavaScript cannot run repeatedly."
                 }
-                guard let finding = try await finding(for: call, app: app) else { return nil }
-                if call.name == "dialog", app.session.consumeDialogFollowUp() { return nil }
-                return app.session.consumeApproval() ? nil : finding.message
+                var targets: [JSONValue] = []
+                guard let finding = try await finding(for: call, app: app, targets: &targets) else {
+                    app.session.discardUnrelatedApproval(for: call.name)
+                    return nil
+                }
+                let action = Action(call.name, input: call.input, finding: finding, browser: app.browser, targets: targets)
+                return app.session.authorize(action) ? nil : finding.message
             } catch is CancellationError {
                 return "Cancelled"
             } catch {
@@ -97,7 +134,7 @@ enum Guardrails {
         }
     }
 
-    static func finding(for call: ToolCall, app: AppModel) async throws -> Finding? {
+    private static func finding(for call: ToolCall, app: AppModel, targets: inout [JSONValue]) async throws -> Finding? {
         let input = call.input, browser = app.browser, strict = app.settings.requireConfirmation
         switch call.name {
         case "navigate":
@@ -155,10 +192,10 @@ enum Guardrails {
         if browser.pendingDialog != nil { throw JSBridgeError.dialogOpened }
         for action in actions {
             for info in try await inspect(action, browser) {
-                if let finding = judge(info, requireConfirmation: strict) { return finding }
+                targets.append(info)
             }
         }
-        return nil
+        return targets.lazy.compactMap { judge($0, requireConfirmation: strict) }.first
     }
 
     /// What the page says `action` would trigger, followed into cross-origin frames.

@@ -192,7 +192,7 @@ struct AgentSessionTests {
         app.session.answerConfirmation(true)
         await app.session.waitUntilFinished()
         #expect(app.session.finalAnswer?.contains("Approved") == true)
-        #expect(app.session.lastApprovedConfirmationStep == 1)
+        #expect(app.session.pendingConfirmation == nil)
     }
 
     @Test func stopCancelsAndUnlocks() async throws {
