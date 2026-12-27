@@ -117,6 +117,12 @@ enum ScreenshotStage {
             installSkills(app)
             await load(ScreenshotPages.groceries(isJapanese, cartCount: 0), "https://store.odyssey.example/pasta", app)
             try? await Task.sleep(for: .seconds(0.5))
+            #if ATELIER_SCREENSHOTS && os(iOS)
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                app.presentedSheet = .skills
+                return
+            }
+            #endif
             app.focusPrompt(prefill: "/")
         default:
             break
