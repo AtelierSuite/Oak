@@ -27,6 +27,18 @@ extension View {
 /// site, and Oak's real agent loop driven by a scripted model.
 @MainActor
 enum ScreenshotStage {
+    #if ATELIER_SCREENSHOTS
+    static func makeApp() -> AppModel {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let settings = SettingsStore(defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                     keychain: KeychainStore(service: "example.screenshots.oak"))
+        let model = AppModel(settings: settings, skills: SkillStore(root: root.appending(path: "Skills")),
+                             history: TaskHistoryStore(root: root.appending(path: "History")))
+        model.providerResolver = { nil }
+        return model
+    }
+    #endif
+
     static func stageIfRequested(app: AppModel) {
         guard let name = ScreenshotMode.stage else { return }
         Task { @MainActor in
@@ -35,6 +47,9 @@ enum ScreenshotStage {
             sizeWindow()
             #endif
             await stage(name.split(separator: "-", maxSplits: 1).last.map(String.init) ?? name, app)
+            #if ATELIER_SCREENSHOTS && os(macOS)
+            ScreenshotWindow.staged()
+            #endif
         }
     }
 
@@ -129,19 +144,20 @@ enum ScreenshotStage {
 
     /// The steps of a hotel search, at the status bar's 9:41.
     private static func stageSteps(_ app: AppModel, prompt: String) {
-        let base = Calendar.current.date(bySettingHour: 9, minute: 39, second: 0, of: .now) ?? .now
+        let base = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 9, minute: 39))!
         let t = app.session.transcript
         t.clear()
         let steps: [TranscriptStep.Kind] = [
             .userPrompt(prompt),
             .thought(self.t("I'll search Kivotos Stays for Odyssey Harbor with the dates filled in.", "キヴォトス・ステイでオデュッセイア港と日付を入れて検索します。")),
-            .toolCall(name: "type", input: #"{"ref":"e14","text":"Odyssey Harbor"}"#, result: "Typed \"Odyssey Harbor\" into Destination", isError: false),
-            .toolCall(name: "select_option", input: #"{"option":"2 guests","ref":"e19"}"#, result: "Selected \"2 guests\"", isError: false),
-            .toolCall(name: "click", input: #"{"ref":"e23"}"#, result: "Clicked \"Search\" · 24 stays", isError: false),
+            .toolCall(name: "type", input: #"{"ref":"e14","text":"Odyssey Harbor"}"#, result: self.t("Entered Odyssey Harbor", "目的地にオデュッセイア港を入力"), isError: false),
+            .toolCall(name: "select_option", input: #"{"option":"2 guests","ref":"e19"}"#, result: self.t("Selected 2 guests", "宿泊人数を2人に設定"), isError: false),
+            .toolCall(name: "click", input: #"{"ref":"e23"}"#, result: self.t("Found 24 stays", "24軒の宿が見つかりました"), isError: false),
             .thought(self.t("Filtering to stays with breakfast included.", "朝食付きのプランに絞り込みます。")),
-            .toolCall(name: "click", input: #"{"ref":"e41"}"#, result: "Clicked \"Breakfast included\" · 9 stays", isError: false),
-            .toolCall(name: "read_text", input: "", result: "Lighthouse Inn · Odyssey Marina Hotel · Seawall Terrace · …", isError: false),
+            .toolCall(name: "click", input: #"{"ref":"e41"}"#, result: self.t("Breakfast included · 9 stays", "朝食付きの宿は9軒"), isError: false),
+            .toolCall(name: "read_text", input: "", result: self.t("Lighthouse Inn · Odyssey Marina Hotel · Seawall Terrace", "灯台イン・オデュッセイア港ホテル・防波堤テラス"), isError: false),
         ]
+        app.session.setScreenshotStepCount(steps.filter { if case .toolCall = $0 { true } else { false } }.count)
         for (i, kind) in steps.enumerated() {
             t.append(TranscriptStep(kind, provider: i == 0 ? nil : .apple, date: base.addingTimeInterval(Double(i) * 12)))
         }
@@ -166,12 +182,12 @@ enum ScreenshotStage {
         """, """
         オデュッセイア港の近くで、**12月18〜20日**に朝食付き・1泊2万円以下で泊まれるのは4軒です。
 
-        | ホテル | 1泊 | 港から |
+        | ホテル | 1泊（円） | 港から |
         | :--- | ---: | ---: |
-        | **灯台イン** | 16,800円 | 6分 |
-        | **オデュッセイア・マリーナホテル** | 19,500円 | 9分 |
-        | **防波堤テラス** | 17,900円 | 12分 |
-        | **ドックサイド・コンフォート** | 13,200円 | 2分 |
+        | **灯台イン** | 16,800 | 6分 |
+        | **オデュッセイア・マリーナホテル** | 19,500 | 9分 |
+        | **防波堤テラス** | 17,900 | 12分 |
+        | **ドックサイド・コンフォート** | 13,200 | 2分 |
 
         ## おすすめ
 
