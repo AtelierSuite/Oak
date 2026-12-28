@@ -93,11 +93,6 @@ enum ScreenshotStage {
             await app.session.waitUntilFinished()
             try? await Task.sleep(for: .seconds(0.5))
             app.session.finalAnswer = nil
-            #if os(macOS)
-            // On the Mac the finished task's pill floats over the page title.
-            app.session.transcript.clear()
-            app.session.setStatusForScreenshot("")
-            #endif
         case "handoff":
             await load(ScreenshotPages.signIn(isJapanese), "https://kivotos-stays.example/sign-in", app)
             run(app, prompt: t("Book the Lighthouse Inn for Dec 18–20", "灯台インを12月18〜20日で予約して"), steps: [

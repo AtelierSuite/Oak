@@ -1,5 +1,67 @@
 import SwiftUI
 
+#if os(macOS)
+struct MacTaskSidebar: View {
+    @Environment(AppModel.self) private var app
+
+    private var isWorking: Bool { app.session.isRunning || app.arbiter.state == .agent }
+
+    private var showsStatus: Bool {
+        if case .error = app.session.phase { return false }
+        return isWorking || !app.session.statusText.isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let confirmation = app.session.pendingConfirmation {
+                prompt {
+                    ConfirmationBanner(confirmation: confirmation) { app.session.answerConfirmation($0) }
+                }
+            } else if case .handoff(let reason) = app.arbiter.state {
+                prompt { HandoffBanner(reason: reason) }
+            } else if showsStatus {
+                HStack(spacing: 8) {
+                    if isWorking {
+                        ProgressView().controlSize(.small)
+                    }
+                    Text(app.session.statusText.isEmpty ? String(localized: "Oak is browsing") : app.session.statusText)
+                        .font(.headline)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("statusText")
+                    if app.arbiter.state == .agent {
+                        TakeOverButton().fixedSize()
+                    }
+                }
+                .padding(16)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("agentPill")
+                Divider()
+            }
+            TranscriptList()
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            if let answer = app.session.finalAnswer {
+                AnswerCard(markdown: answer)
+                    .padding(12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: app.session.finalAnswer)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("taskSidebar")
+    }
+
+    private func prompt(@ViewBuilder content: () -> some View) -> some View {
+        let banner = content().padding(12)
+        return ViewThatFits(in: .vertical) {
+            banner.fixedSize(horizontal: false, vertical: true)
+            ScrollView { banner }.frame(maxHeight: 300)
+        }
+        .layoutPriority(1)
+    }
+}
+#else
 /// The one bar at the top of the page for everything about the current task: what the agent is
 /// doing (tap to expand the steps in place), Take over while it browses, the confirm_action prompt
 /// and the "Your turn" banner during a handoff. Hidden until the first task.
@@ -15,7 +77,6 @@ struct AgentTopBar: View {
     /// steps are expanded, so expanding floats over the page instead of pushing it down.
     var onInsetChange: (CGFloat) -> Void = { _ in }
     var maxStepsHeight: CGFloat = 420
-    @State private var confirmTakeOver = false
     @State private var headerHeight: CGFloat = 0
     @State private var barHeight: CGFloat = 0
 
@@ -37,12 +98,6 @@ struct AgentTopBar: View {
         .animation(.snappy, value: app.session.pendingConfirmation)
         .animation(.snappy, value: isWorking)
         .animation(.snappy, value: isExpanded)
-        .confirmationDialog("Take over from Oak?", isPresented: $confirmTakeOver, titleVisibility: .visible) {
-            Button("Stop Oak and take over", role: .destructive) { app.session.stop() }
-            Button("Keep browsing", role: .cancel) {}
-        } message: {
-            Text("Oak will stop the current task and you'll have control of the page.")
-        }
     }
 
     private var showsExpandedSteps: Bool {
@@ -63,13 +118,6 @@ struct AgentTopBar: View {
         isWorking || !app.session.statusText.isEmpty || !app.session.transcript.isEmpty || !app.session.plan.isEmpty
     }
 
-    private var planProgressText: String? {
-        let items = app.session.plan
-        guard !items.isEmpty else { return nil }
-        let done = items.filter { $0.status == .completed }.count
-        return "\(done)/\(items.count)"
-    }
-
     private var title: String {
         let status = app.session.statusText
         if !status.isEmpty { return status }
@@ -87,11 +135,13 @@ struct AgentTopBar: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                 }
-                Divider().padding(.horizontal, 14)
-                TranscriptList(maxHeight: maxStepsHeight)
+                if !app.session.transcript.isEmpty || app.session.plan.isEmpty {
+                    Divider().padding(.horizontal, 14)
+                    TranscriptList(maxHeight: maxStepsHeight)
+                }
             }
         }
-        .frame(maxWidth: isExpanded ? .infinity : nil)
+        .frame(maxWidth: .infinity)
         .clipShape(.rect(cornerRadius: isExpanded ? Self.expandedRadius : Self.height / 2))
         .glassEffect(.regular, in: .rect(cornerRadius: isExpanded ? Self.expandedRadius : Self.height / 2))
         .accessibilityElement(children: .contain)
@@ -104,24 +154,19 @@ struct AgentTopBar: View {
             Button { isExpanded.toggle() } label: {
                 HStack(spacing: 8) {
                     if isWorking {
-                        ProgressView().controlSize(.small)
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityHidden(true)
                     }
                     Text(title)
                         .fontWeight(isWorking ? .semibold : .regular)
                         .foregroundStyle(isWorking ? .primary : .secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         // Swap the words outright; a crossfade ghosts "Show steps" over "Steps".
                         .contentTransition(.identity)
-                    if let progress = planProgressText {
-                        Text(progress)
-                            .font(.caption.monospacedDigit().weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.quaternary, in: .capsule)
-                            .accessibilityIdentifier("planProgress")
-                    }
+                    PlanProgress(items: app.session.plan)
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -129,8 +174,7 @@ struct AgentTopBar: View {
                 }
                 .padding(.leading, 14)
                 .padding(.trailing, showsTakeOver ? 10 : 14)
-                .frame(minHeight: Self.height)
-                .frame(maxWidth: isExpanded ? .infinity : nil, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .leading)
                 .contentShape(.rect)
             }
             .accessibilityHint(isExpanded ? "Hides the steps" : "Shows the steps the agent took")
@@ -138,11 +182,11 @@ struct AgentTopBar: View {
 
             if showsTakeOver {
                 Divider().frame(height: 18)
-                Button("Take over") { confirmTakeOver = true }
+                TakeOverButton()
+                    .fixedSize()
                     .padding(.horizontal, 14)
                     .frame(minHeight: Self.height)
                     .contentShape(.rect)
-                    .accessibilityIdentifier("takeOver")
             }
         }
         .font(.subheadline)
@@ -153,6 +197,41 @@ struct AgentTopBar: View {
     /// Tall enough to tap Take over comfortably.
     private static let height: CGFloat = 40
     private static let expandedRadius: CGFloat = 22
+}
+#endif
+
+struct PlanProgress: View {
+    let items: [PlanItem]
+
+    var body: some View {
+        if !items.isEmpty {
+            let done = items.count { $0.status == .completed }
+            Text(verbatim: "\(done)/\(items.count)")
+                .font(.caption.monospacedDigit().weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.quaternary, in: .capsule)
+                .fixedSize()
+                .accessibilityIdentifier("planProgress")
+        }
+    }
+}
+
+private struct TakeOverButton: View {
+    @Environment(AppModel.self) private var app
+    @State private var confirming = false
+
+    var body: some View {
+        Button("Take over") { confirming = true }
+            .accessibilityIdentifier("takeOver")
+            .confirmationDialog("Take over from Oak?", isPresented: $confirming, titleVisibility: .visible) {
+                Button("Stop Oak and take over", role: .destructive) { app.session.stop() }
+                Button(role: .cancel) {}
+            } message: {
+                Text("Oak will stop the current task and you'll have control of the page.")
+            }
+    }
 }
 
 /// "Your turn: {reason}" with Done and Cancel task, shown in the top bar during a handoff.
@@ -178,7 +257,7 @@ private struct HandoffBanner: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: 520, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("handoffBanner")
@@ -220,7 +299,7 @@ private struct ConfirmationBanner: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: 520, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("confirmationBanner")

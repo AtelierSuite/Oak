@@ -5,8 +5,6 @@ import SwiftUI
 /// - `.agent`: a transparent layer captures every touch/click/scroll, plus an animated glowing
 ///   border.
 /// - `.handoff`: the border changes colour and the page is interactive.
-///
-/// Their controls (Stop, Take over, the "Your turn" banner) live in `AgentTopBar`.
 struct ControlOverlay: View {
     @Environment(AppModel.self) private var app
 
