@@ -41,11 +41,18 @@ typealias BrowserTabStore = TabNavigationStore<BrowserTabRoot, BrowserPageIdenti
 
 extension BrowserTabStore {
     static func restoredForOak() -> BrowserTabStore {
+        #if DEBUG && ATELIER_SCREENSHOTS
+        let name = UUID().uuidString
+        return .restored(configuration: TabStoreConfiguration(
+            liveTabLimit: 3, persistenceKeyPrefix: name, snapshotDirectoryName: name
+        ))
+        #else
         .restored(configuration: TabStoreConfiguration(
             liveTabLimit: 3,
             persistenceKeyPrefix: "OakTabs",
             snapshotDirectoryName: "OakTabSnapshots"
         ))
+        #endif
     }
 }
 

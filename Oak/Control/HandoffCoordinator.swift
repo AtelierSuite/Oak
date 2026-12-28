@@ -43,7 +43,9 @@ final class HandoffCoordinator {
         arbiter.beginHandoff(reason: reason)
         onWaitingChanged?(true)
         arbiter.onHandoffDone = { once.resume(.success((.userDone, nil))) }
+        #if !DEBUG || !ATELIER_SCREENSHOTS
         notifyIfInBackground(reason: reason)
+        #endif
         let waiter = Task { @MainActor [browser] in
             switch await browser.waitFor(conditions, timeout: timeout) {
             case .matched(let c): once.resume(.success((.ok, c.summary)))
@@ -53,7 +55,9 @@ final class HandoffCoordinator {
         defer {
             waiter.cancel()
             arbiter.onHandoffDone = nil
+            #if !DEBUG || !ATELIER_SCREENSHOTS
             stopObservingBackground()
+            #endif
             onWaitingChanged?(false)
         }
         let (status, matched) = try await withTaskCancellationHandler {

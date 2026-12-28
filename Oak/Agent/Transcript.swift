@@ -37,7 +37,13 @@ final class Transcript {
     func append(_ step: TranscriptStep) { steps.append(step) }
 
     func append(_ kind: TranscriptStep.Kind, provider: ProviderID? = nil) {
+        #if DEBUG && ATELIER_SCREENSHOTS
+        let start = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 9, minute: 40))!
+        let date = start.addingTimeInterval(Double(steps.count) * 12)
+        steps.append(TranscriptStep(kind, provider: provider, date: date))
+        #else
         steps.append(TranscriptStep(kind, provider: provider))
+        #endif
     }
 
     func completeToolCall(index: Int, result: String, isError: Bool) {

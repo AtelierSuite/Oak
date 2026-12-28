@@ -2,10 +2,17 @@ import SwiftUI
 
 @main
 struct OakApp: App {
+    #if DEBUG && ATELIER_SCREENSHOTS
+    @State private var app = ScreenshotStage.makeApp()
+    #else
     @State private var app = AppModel()
+    #endif
 
     #if os(macOS)
     init() {
+        #if DEBUG && ATELIER_SCREENSHOTS && os(macOS)
+        ScreenshotWindow.listen()
+        #endif
         // Oak's own tab strip holds the tabs; AppKit's window tabs (and their overview) would
         // be a second set.
         NSWindow.allowsAutomaticWindowTabbing = false
