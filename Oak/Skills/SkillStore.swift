@@ -65,10 +65,15 @@ final class SkillStore {
             try fm.moveItem(at: staging, to: folder)
         }
         skills.removeAll { $0.name == parsed.name }
+        #if DEBUG && ATELIER_SCREENSHOTS
+        let importedAt = Date(timeIntervalSince1970: 1_791_100_000)
+        #else
+        let importedAt = Date.now
+        #endif
         let skill = Skill(name: parsed.name, description: parsed.description, allowedDomains: parsed.allowedDomains,
                           argumentsHint: parsed.argumentsHint, body: parsed.body,
                           files: files.keys.filter { $0 != "SKILL.md" }.sorted(), enabled: true,
-                          importedAt: .now, sourceFilename: sourceFilename)
+                          importedAt: importedAt, sourceFilename: sourceFilename)
         skills.append(skill)
         skills.sort { $0.name < $1.name }
         save()

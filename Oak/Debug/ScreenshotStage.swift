@@ -48,7 +48,7 @@ enum ScreenshotStage {
             #endif
             await stage(name.split(separator: "-", maxSplits: 1).last.map(String.init) ?? name, app)
             #if ATELIER_SCREENSHOTS && os(macOS)
-            ScreenshotWindow.staged()
+            ScreenshotWindow.staged(app)
             #endif
         }
     }
@@ -108,6 +108,10 @@ enum ScreenshotStage {
                     "Place the order for 7 items, $31.40, delivered Saturday between 10:00 and 12:00.",
                     "7点・合計3,280円を注文し、土曜10:00〜12:00に配達してもらいます。"))]),
             ])
+        case "routines":
+            installSkills(app)
+            await load(ScreenshotPages.ferry(isJapanese), "https://ferry.odyssey.example/timetable", app)
+            app.presentedSheet = .skills
         case "skills":
             installSkills(app)
             await load(ScreenshotPages.groceries(isJapanese, cartCount: 0), "https://store.odyssey.example/pasta", app)
@@ -206,6 +210,22 @@ enum ScreenshotStage {
             ("track-parcel", t("Find where a parcel is from its tracking number", "追跡番号から荷物の場所を調べる"), "<tracking number>"),
             ("summarize", t("Summarize the open page in five points", "開いているページを5つのポイントに要約"), nil),
         ]
+        let ferry = t(
+            """
+            Check the Saturday timetable from Odyssey Port to Kivotos Central.
+
+            1. Find the last two ferries after the club meeting.
+            2. List departure times and fares side by side.
+            3. Flag any change of pier for the robotics team.
+            """,
+            """
+            オデュッセイア港からキヴォトス中央へ向かう土曜日の時刻表を確認します。
+
+            1. 部活のあとに乗れる最終便と、そのひとつ前の便を探します。
+            2. 出発時刻と運賃を並べて表示します。
+            3. 桟橋が変わる場合はロボット部に伝えるためのメモを添えます。
+            """
+        )
         for (name, description, hint) in skills {
             let md = """
             ---
@@ -213,7 +233,7 @@ enum ScreenshotStage {
             description: \(description)
             \(hint.map { "arguments: \"\($0)\"" } ?? "")
             ---
-            Follow the user's request.
+            \(name == "ferry-times" ? ferry : description)
             """
             _ = try? app.skills.install(files: ["SKILL.md": Data(md.utf8)], sourceFilename: "\(name).md", mode: .replace)
         }

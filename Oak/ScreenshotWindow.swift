@@ -5,7 +5,10 @@ import notify
 
 @MainActor
 enum ScreenshotWindow {
-    static func staged() {
+    private static weak var model: AppModel?
+
+    static func staged(_ app: AppModel) {
+        model = app
         write("staged")
     }
 
@@ -36,6 +39,13 @@ enum ScreenshotWindow {
                             }
                             let data = try await save(window: window)
                             write("image-\(index) \(data.base64EncodedString())")
+                        }
+                        if model?.presentedSheet != nil {
+                            model?.presentedSheet = nil
+                            for _ in 0..<50 {
+                                if !NSApp.windows.contains(where: { $0.sheetParent != nil }) { break }
+                                try await Task.sleep(for: .milliseconds(100))
+                            }
                         }
                         write("ready")
                     } catch {

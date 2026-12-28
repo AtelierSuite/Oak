@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 /// Menu → Skills (#13): list, import, enable/disable, details.
 struct SkillsSheet: View {
     @Environment(AppModel.self) private var app
+    #if DEBUG && ATELIER_SCREENSHOTS && os(macOS)
+    @State private var showingTimetable = ScreenshotMode.stage == "08-routines"
+    #endif
     @State private var importing = false
     @State private var toDelete: Skill?
     @State private var activeDraft: SkillDraft?
@@ -56,6 +59,11 @@ struct SkillsSheet: View {
             }
         }
         .navigationTitle("Skills")
+        #if DEBUG && ATELIER_SCREENSHOTS && os(macOS)
+        .navigationDestination(isPresented: $showingTimetable) {
+            SkillDetailView(name: "ferry-times")
+        }
+        #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Import", systemImage: "square.and.arrow.down") { importing = true }

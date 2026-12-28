@@ -251,7 +251,7 @@ def main():
     root = Path(os.environ.get("SCREENSHOT_ROOT", base))
     ids = [row.split("\t")[1] for row in output([base / "compose.swift", "--list", "Mac"]).splitlines()]
     only = set(filter(None, os.getenv("ONLY", "").split(",")))
-    if not 3 <= len(ids) <= 10 or set(ids) != set(SCENES) or not only.issubset(SCENES):
+    if len(ids) != 8 or set(ids) != set(SCENES) or not only.issubset(SCENES):
         raise ValueError("Mac staging does not match compose.swift")
     with MacSession(APP, args.build) as session:
         for lang in args.languages or ["en", "ja"]:
@@ -273,11 +273,14 @@ def main():
 
 APP = "Oak"
 def page(name):
-    return lambda text, folder: (["-AtelierWaitForStage", "YES", "-ScreenshotStage", name, "-ScreenshotAppearance", "light"], None, "main")
+    return lambda text, _: (["-AtelierWaitForStage", "YES", "-ScreenshotStage", name,
+                             "-ScreenshotAppearance", "light"], None, "sheet" if name == "08-routines" else "main")
 
 
-SCENES = {"01-browsing": page("browsing"), "04-result-page": page("04-result-page"), "07-skills": page("skills")}
-
+SCENES = {name: page(name) for name in [
+    "01-browsing", "02-answer", "03-steps", "04-result-page",
+    "05-handoff", "06-confirm", "07-skills", "08-routines",
+]}
 
 
 if __name__ == "__main__":
