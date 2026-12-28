@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The main screen: tabs (`TabbedBrowser`), with the prompt bar in each tab's glass bottom bar
-/// on iPhone (#3) and in the toolbar's omnibox on iPad and Mac. Agent progress and controls sit
-/// in one top bar.
 struct BrowserScreen: View {
     @Environment(AppModel.self) private var app
 
@@ -22,8 +19,16 @@ struct BrowserScreen: View {
             skills.forEach(app.importSkill)
             return !skills.isEmpty
         }
+        .onExitCommand {
+            if app.omniboxEditing {
+                app.endPromptEditing()
+            } else if app.session.isRunning {
+                app.session.stop()
+            } else {
+                app.session.finalAnswer = nil
+            }
+        }
         #endif
-        .onExitCommandIfAvailable { if app.session.isRunning { app.session.stop() } }
         .task {
             #if DEBUG
             DebugHarness.runIfRequested(app: app)
@@ -48,16 +53,5 @@ struct LoadingBar: View {
         }
         .frame(height: 2)
         .allowsHitTesting(false)
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func onExitCommandIfAvailable(_ action: @escaping () -> Void) -> some View {
-        #if os(macOS)
-        onExitCommand(perform: action)
-        #else
-        self
-        #endif
     }
 }

@@ -51,7 +51,8 @@ final class OakUITests: XCTestCase {
         XCTAssertTrue(app.buttons["skillsButton"].waitForExistence(timeout: 5), "Skills is in the tab overview")
         XCTAssertTrue(app.buttons["settingsButton"].exists, "Settings is in the tab overview")
         #else
-        XCTAssertTrue(app.buttons["Reload"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["reloadButton"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["taskSidebar"].exists)
         XCTAssertTrue(app.menuItems["Skills…"].exists, "Skills is in the app menu")
         #endif
     }
@@ -208,15 +209,37 @@ final class ResultPageUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    #if os(iOS)
+    @MainActor
+    func testDismissingAnswerPreservesFollowUpDraft() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ScreenshotStage", "answer"]
+        app.launch()
+
+        let card = app.otherElements["answerCard"]
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["dismissAnswer"].exists)
+        XCTAssertGreaterThan(app.buttons["copyAnswer"].frame.minX, app.buttons["showSteps"].frame.maxX)
+        app.buttons["followUp"].tap()
+        let chip = app.descendants(matching: .any)["followUpChip"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        let field = promptField(app)
+        field.typeText("tickets")
+        card.swipeRight()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(chip.exists)
+        XCTAssertEqual(field.value as? String, "tickets")
+    }
+    #endif
+
+    @MainActor
     private func promptField(_ app: XCUIApplication) -> XCUIElement {
         app.textViews["promptField"].exists ? app.textViews["promptField"] : app.textFields["promptField"]
     }
 
     @MainActor
     private func runPrompt(_ prompt: String, expectedHeading: String, expectedContent: String, in app: XCUIApplication) {
-        let field = promptField(app)
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.tap()
+        let field = app.editOmnibox()
         field.typeText(prompt)
         app.buttons["submitButton"].tap()
 
@@ -224,8 +247,12 @@ final class ResultPageUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 15), "task finishes and shows answer card")
 
         // Dismiss the answer card so the full rendered Markdown result page is clearly visible.
-        let dismiss = app.buttons["dismissAnswer"]
-        if dismiss.waitForExistence(timeout: 3) { dismiss.tap() }
+        #if os(iOS)
+        card.swipeLeft()
+        #else
+        app.typeKey(.escape, modifierFlags: [])
+        #endif
+        XCTAssertTrue(card.waitForNonExistence(timeout: 3))
 
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.staticTexts[expectedHeading].waitForExistence(timeout: 10),

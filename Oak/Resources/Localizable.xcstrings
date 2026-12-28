@@ -4825,7 +4825,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oak を停止して引き継ぐ"
+            "value" : "Oak を停止して自分で操作"
           }
         },
         "zh-Hans" : {
@@ -5001,7 +5001,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "引き継ぐ"
+            "value" : "自分で操作"
           }
         },
         "zh-Hans" : {
@@ -5023,7 +5023,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oak から引き継ぎますか？"
+            "value" : "ページを自分で操作しますか？"
           }
         },
         "zh-Hans" : {

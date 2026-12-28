@@ -57,8 +57,12 @@ final class AppStoreScreenshots: XCTestCase {
         case "02-answer":
             wait(app.otherElements["answerCard"])
         case "03-steps":
+            #if os(macOS)
+            wait(app.otherElements["taskSidebar"])
+            #else
             Thread.sleep(forTimeInterval: 3)
             tap(app.buttons["statusText"])
+            #endif
         case "04-result-page":
             wait(app.webViews.staticTexts[localized("Best picks", "おすすめ")], timeout: 15)
         case "05-handoff":
