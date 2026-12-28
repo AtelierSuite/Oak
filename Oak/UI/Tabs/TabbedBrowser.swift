@@ -115,8 +115,14 @@ private struct BrowserTabPage: View {
         if TabbedBrowser.usesWideLayout {
             stack.registersTabBarItems(for: tabID, in: app.tabStore)
         } else {
-            stack.tabBottomBar(for: tabID, in: app.tabStore) { items in
-                BrowserBottomBar(tabID: tabID, items: items)
+            GeometryReader { proxy in
+                // Only the part of the home indicator left uncovered contributes to the bar's gap.
+                let homeInset = max(0, DisplayMetrics.safeAreaInsets.bottom - proxy.safeAreaInsets.bottom)
+                let barGap = homeInset - TabBottomBarMetrics.safeAreaOverhang
+                stack.tabBottomBar(for: tabID, in: app.tabStore) { items in
+                    BrowserBottomBar(tabID: tabID, items: items)
+                        .padding(.bottom, max(0, 8 - barGap))
+                }
             }
         }
         #else
@@ -256,11 +262,9 @@ private struct BrowserBottomBar: View {
     @Environment(AppModel.self) private var app
     let tabID: UUID
     let items: TabBottomBarItems
-    @State private var keyboardShown = false
 
     private static let height = TabBottomBarMetrics.itemHeight
     private static let horizontalInset: CGFloat = 16
-    private static let keyboardGap: CGFloat = 14
 
     var body: some View {
         let isSelected = app.tabStore.selectedTabID == tabID
@@ -282,17 +286,8 @@ private struct BrowserBottomBar: View {
         .animation(.snappy(duration: 0.3), value: isEditing)
         .frame(maxWidth: 640)
         .padding(.horizontal, Self.horizontalInset - TabBottomBarMetrics.horizontalInset)
-        .padding(.bottom, keyboardShown ? Self.keyboardGap : 0)
         .frame(maxWidth: .infinity)
         .modifier(WebScrollEdge(webView: app.browser.tab(forKey: tabID)))
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
-            let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-            withAnimation(.easeOut(duration: duration)) { keyboardShown = true }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
-            let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-            withAnimation(.easeOut(duration: duration)) { keyboardShown = false }
-        }
     }
 
     private func omnibox(isSelected: Bool, isEditing: Bool) -> some View {

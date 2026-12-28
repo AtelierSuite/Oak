@@ -1,8 +1,33 @@
 import XCTest
 
+@MainActor
+private extension XCUIApplication {
+    func editOmnibox() -> XCUIElement {
+        let edit = buttons["adaptive.omnibox.edit"]
+        if edit.exists { edit.tap() }
+        let field = textViews["promptField"].exists ? textViews["promptField"] : textFields["promptField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        return field
+    }
+}
+
 final class OakUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
+    }
+
+    @MainActor
+    func testTypingCommandLeavesOnlyArgumentsInField() {
+        let app = XCUIApplication()
+        app.launch()
+        let field = app.editOmnibox()
+        field.typeText("/stop ")
+        let chip = app.descendants(matching: .any)["commandChip"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 3))
+        field.typeText("hello")
+        XCTAssertEqual(field.value as? String, "hello")
+        XCTAssertEqual(chip.frame.midY, field.frame.midY, accuracy: 2)
     }
 
     @MainActor
@@ -11,9 +36,7 @@ final class OakUITests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(en)"]
         app.launch()
 
-        let field = app.textViews["promptField"].exists ? app.textViews["promptField"] : app.textFields["promptField"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.tap()
+        let field = app.editOmnibox()
         field.typeText("Find the weather in Tokyo")
         app.buttons["submitButton"].tap()
 

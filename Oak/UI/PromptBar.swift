@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The prompt bar: text field and submit/stop buttons. Hosted in the window toolbar on
-/// macOS (the toolbar draws the glass) and in `PromptBottomBar` on iOS.
-///
 /// The field stays editable while the agent works: Send steers the running task, and
 /// "Send After This Task" (long-press/right-click Send, or ⌥Return) queues a follow-up.
 struct PromptBar: View {
@@ -15,26 +12,36 @@ struct PromptBar: View {
     var idleAccessory: AnyView?
     var layout: Layout = .bar
 
-    var body: some View {
+    private var promptEntry: some View {
         @Bindable var app = app
-        // Bottom-aligned so the chip and Send stay on the last line as the field grows.
-        HStack(alignment: .bottom, spacing: 8) {
+        let canWrap = layout == .bar && hasChip && !app.promptText.isEmpty
+        return PromptEntryLayout(rowHeight: canWrap ? metrics.rowHeight : nil) {
             if let command = app.selectedCommand {
-                CommandChip(name: command) { app.clearCommand() }
-                    .frame(minHeight: metrics.rowHeight)
+                PromptChip(removeLabel: "Remove /\(command)", remove: app.clearCommand) {
+                    Text(verbatim: "/\(command)")
+                }
+                .frame(minHeight: metrics.rowHeight)
+                .layoutPriority(1)
+                .accessibilityIdentifier("commandChip")
             } else if app.continuingNextPrompt && !app.session.isRunning {
-                FollowUpChip { app.continuingNextPrompt = false }
-                    .frame(minHeight: metrics.rowHeight)
+                PromptChip(removeLabel: "Start a new task instead", remove: { app.continuingNextPrompt = false }) {
+                    Label("Follow-up", systemImage: "arrow.turn.down.right")
+                        .labelStyle(.titleAndIcon)
+                }
+                .frame(minHeight: metrics.rowHeight)
+                .layoutPriority(1)
+                .accessibilityIdentifier("followUpChip")
             }
-            TextField(placeholder, text: $app.promptText, axis: metrics.axis)
+            TextField(placeholder, text: $app.promptFieldText, axis: metrics.axis)
                 .textFieldStyle(.plain)
                 .lineLimit(metrics.lines)
                 .padding(.vertical, metrics.textVerticalPadding)
-                .frame(minHeight: metrics.rowHeight)
+                .frame(minWidth: hasChip ? 72 : nil, minHeight: metrics.rowHeight)
                 .focused($focused)
                 .submitLabel(.go)
                 .onSubmit { submit() }
                 .accessibilityIdentifier("promptField")
+                .onChange(of: app.promptFieldText) { if isActive { app.recognizeTypedCommand() } }
                 .onKeyPress(keys: [.return], phases: .down) { press in
                     // ⌥Return queues the prompt instead of steering the running task.
                     guard press.modifiers.contains(.option), app.session.isRunning else { return .ignored }
@@ -64,7 +71,12 @@ struct PromptBar: View {
                 #if os(iOS)
                 .textInputAutocapitalization(.sentences)
                 #endif
+        }
+    }
 
+    var body: some View {
+        HStack(alignment: layout == .toolbar ? .center : .bottom, spacing: 8) {
+            promptEntry
             if app.session.isRunning {
                 if hasInput {
                     BarActionButton(systemImage: "arrow.up.circle.fill", label: "Send", size: metrics.actionSize,
@@ -104,7 +116,7 @@ struct PromptBar: View {
             }
         }
         .padding(.vertical, metrics.verticalInset)
-        .padding(.leading, metrics.leadingInset)
+        .padding(.leading, hasChip ? min(10, metrics.leadingInset) : metrics.leadingInset)
         .padding(.trailing, metrics.trailingInset)
         #if os(iOS)
         // A multi-line field inserts a newline on Return instead of calling onSubmit, so a
@@ -132,9 +144,7 @@ struct PromptBar: View {
     }
 
     enum Layout {
-        /// The iOS bottom bar (macOS: the window toolbar).
         case bar
-        /// iPad: the single-line omnibox in the top toolbar, which draws its own capsule.
         case toolbar
     }
 
@@ -146,8 +156,7 @@ struct PromptBar: View {
         let textVerticalPadding: CGFloat
         let axis: Axis
         let lines: ClosedRange<Int>
-        /// One line of the bar's content: the Send button's height.
-        var rowHeight: CGFloat { actionSize }
+        var rowHeight: CGFloat { max(28, actionSize) }
     }
 
     #if os(iOS)
@@ -161,10 +170,14 @@ struct PromptBar: View {
                                                 textVerticalPadding: 0, axis: .horizontal, lines: 1...1)
     #else
     /// Single line: the field sits in the window toolbar.
-    private static let barMetrics = Metrics(actionSize: 22, trailingInset: 8, leadingInset: 8, verticalInset: 0,
+    private static let barMetrics = Metrics(actionSize: 22, trailingInset: 0, leadingInset: 4, verticalInset: 0,
                                             textVerticalPadding: 0, axis: .horizontal, lines: 1...1)
     private static let toolbarMetrics = barMetrics
     #endif
+
+    private var hasChip: Bool {
+        app.selectedCommand != nil || (app.continuingNextPrompt && !app.session.isRunning)
+    }
 
     private var metrics: Metrics { layout == .toolbar ? Self.toolbarMetrics : Self.barMetrics }
 
@@ -176,7 +189,7 @@ struct PromptBar: View {
     }
 
     private var placeholder: LocalizedStringKey {
-        if app.selectedCommand != nil { return "Arguments (optional)" }
+        if app.selectedCommand != nil { return layout == .bar ? "Arguments" : "Arguments (optional)" }
         if app.session.isRunning { return "Tell Oak more, or queue a follow-up" }
         if app.continuingNextPrompt { return "Ask a follow-up…" }
         return "Ask Oak, enter a URL, or type /"
@@ -336,49 +349,58 @@ private struct PendingMessages: View {
     }
 }
 
-/// The selected command shown as a token in the prompt bar.
-private struct CommandChip: View {
-    let name: String
-    let remove: () -> Void
+private struct PromptEntryLayout: Layout {
+    let rowHeight: CGFloat?
+    private let row = AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
+    private let column = AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
 
-    var body: some View {
-        HStack(spacing: 4) {
-            Text("/" + name).font(.callout.monospaced().weight(.semibold))
-            Button(action: remove) {
-                Image(systemName: "xmark.circle.fill").font(.caption)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove /\(name)")
+    typealias Cache = (row: AnyLayout.Cache, column: AnyLayout.Cache)
+
+    func makeCache(subviews: Subviews) -> Cache {
+        (row.makeCache(subviews: subviews), column.makeCache(subviews: subviews))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let size = row.sizeThatFits(proposal: proposal, subviews: subviews, cache: &cache.row)
+        guard let rowHeight, size.height > rowHeight else { return size }
+        return column.sizeThatFits(proposal: proposal, subviews: subviews, cache: &cache.column)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        if let rowHeight, bounds.height > rowHeight {
+            column.placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &cache.column)
+        } else {
+            row.placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &cache.row)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Color.accentColor.opacity(0.18), in: .capsule)
-        .foregroundStyle(.tint)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("commandChip")
     }
 }
 
-/// Indicator that the next prompt will continue the previous conversation.
-private struct FollowUpChip: View {
+private struct PromptChip<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let removeLabel: LocalizedStringKey
     let remove: () -> Void
+    @ViewBuilder let content: () -> Content
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "arrow.turn.down.right").font(.caption2.weight(.semibold))
-            Text("Follow-up").font(.caption.weight(.semibold))
+        HStack(spacing: 2) {
+            content()
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .minimumScaleFactor(0.85)
             Button(action: remove) {
-                Image(systemName: "xmark.circle.fill").font(.caption)
+                Image(systemName: "xmark.circle.fill")
+                    .frame(width: 22, height: 28)
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Start a new task instead")
+            .accessibilityLabel(removeLabel)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Color.accentColor.opacity(0.18), in: .capsule)
-        .foregroundStyle(.tint)
+        .font(.footnote.weight(.semibold))
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+        .background(Color.accentColor.mix(with: colorScheme == .dark ? .white : .black, by: 0.5), in: .capsule)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("followUpChip")
     }
 }
 
