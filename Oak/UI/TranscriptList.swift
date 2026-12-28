@@ -1,35 +1,44 @@
 import SwiftUI
 
-/// The steps, tool calls and final answer (#3, #7), shown inside the expanded agent bar.
 struct TranscriptList: View {
     @Environment(AppModel.self) private var app
     var maxHeight: CGFloat = 420
 
     var body: some View {
-        if app.session.transcript.isEmpty {
+        if app.session.transcript.isEmpty && app.session.plan.isEmpty {
             Text("No steps yet")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
         } else {
+            #if os(macOS)
+            scrollingRows
+            #else
             // Sized in the same layout pass as the bar, so opening reveals the list in place
             // rather than growing it after a measurement and scrolling it into position.
             ViewThatFits(in: .vertical) {
                 rows(lazy: false)
-                ScrollViewReader { proxy in
-                    ScrollView { rows(lazy: true) }
-                        .defaultScrollAnchor(.bottom)
-                        .onChange(of: app.session.transcript.steps.count) { _, _ in
-                            if let last = app.session.transcript.steps.last {
-                                withAnimation(.easeOut(duration: 0.2)) {
-                                    proxy.scrollTo(last.id, anchor: .bottom)
-                                }
-                            }
-                        }
-                }
+                scrollingRows
             }
             .frame(maxHeight: maxHeight)
+            .fixedSize(horizontal: false, vertical: true)
+            #endif
+        }
+    }
+
+    private var scrollingRows: some View {
+        ScrollViewReader { proxy in
+            ScrollView { rows(lazy: true) }
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)
+                .onChange(of: steps.last?.id) { _, id in
+                    if let id {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(id, anchor: .bottom)
+                        }
+                    }
+                }
         }
     }
 
@@ -48,10 +57,28 @@ struct TranscriptList: View {
 
     @ViewBuilder
     private var rowContent: some View {
-        ForEach(app.session.transcript.steps) { step in
+        #if os(macOS)
+        if !app.session.plan.isEmpty {
+            HStack {
+                Text("Plan").font(.headline)
+                Spacer()
+                PlanProgress(items: app.session.plan)
+            }
+            PlanChecklistView(items: app.session.plan, isRunning: app.session.isRunning)
+            if !app.session.transcript.isEmpty { Divider() }
+        }
+        if !app.session.transcript.isEmpty {
+            Text("Steps").font(.headline)
+        }
+        #endif
+        ForEach(steps) { step in
+            #if os(macOS)
+            TranscriptStepRow(step: step).sidebarRow
+            #else
             TranscriptStepRow(step: step)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id(step.id)
+            #endif
         }
         if let summary = usageSummary {
             Text(summary)
@@ -59,6 +86,27 @@ struct TranscriptList: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
         }
+    }
+
+    private var steps: [TranscriptStep] {
+        #if os(macOS)
+        var rows = app.session.transcript.steps
+        let hasAnswer = app.session.finalAnswer != nil
+        let handoff = app.arbiter.state.isHandoff
+        guard hasAnswer || handoff else { return rows }
+        if let pinned = rows.lastIndex(where: { step in
+            switch step.kind {
+            case .answer, .error: hasAnswer
+            case .handoff: handoff
+            default: false
+            }
+        }) {
+            rows.remove(at: pinned)
+        }
+        return rows
+        #else
+        app.session.transcript.steps
+        #endif
     }
 
     private var usageSummary: String? {
@@ -92,6 +140,37 @@ struct TranscriptStepRow: View {
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
     }
+
+    #if os(macOS)
+    fileprivate var sidebarRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            switch step.kind {
+            case .toolCall(let name, let input, let result, let isError):
+                ToolDisclosure(name: name, input: input, result: result, isError: isError)
+                    .padding(.leading, 3)
+            default:
+                Image(systemName: icon)
+                    .foregroundStyle(tint)
+                    .frame(width: 14)
+                Group {
+                    if case .thought(let text) = step.kind {
+                        Text(text).foregroundStyle(.primary.opacity(0.8))
+                    } else {
+                        content
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+            }
+            Text(step.date, style: .time)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.primary.opacity(0.65))
+                .fixedSize()
+        }
+        .padding(.vertical, 3)
+        .id(step.id)
+    }
+    #endif
 
     @ViewBuilder private var content: some View {
         switch step.kind {
@@ -131,3 +210,39 @@ struct TranscriptStepRow: View {
         }
     }
 }
+
+#if os(macOS)
+private struct ToolDisclosure: View {
+    @Environment(AppModel.self) private var app
+    let name: String
+    let input: String
+    let result: String
+    let isError: Bool
+    @State private var expanded = false
+
+    private var summary: String {
+        if result == "…", app.session.isRunning, !app.session.statusText.isEmpty { return app.session.statusText }
+        return result.isEmpty || result == "…" ? name : result
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).fontWeight(.semibold)
+                if !input.isEmpty { Text(input) }
+            }
+            .font(.callout.monospaced())
+            .textSelection(.enabled)
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quinary, in: .rect(cornerRadius: 8))
+        } label: {
+            Text(summary)
+                .foregroundStyle(isError ? Color.red : .primary)
+                .lineLimit(expanded ? nil : 3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 8)
+        }
+    }
+}
+#endif

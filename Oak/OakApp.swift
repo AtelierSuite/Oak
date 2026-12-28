@@ -22,11 +22,11 @@ struct OakApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1100, height: 780)
-        // The tab toolbar is drawn in the content, beside the window controls, as on iPad.
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unified(showsTitle: false))
         #endif
         .commands {
             #if os(macOS)
+            TaskSidebarCommands()
             CommandGroup(after: .appSettings) {
                 Button("Skills…") { app.presentedSheet = .skills }
                 Button("Task History…") { app.presentedSheet = .history }

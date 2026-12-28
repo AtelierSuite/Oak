@@ -8,7 +8,6 @@ import SwiftUI
 struct TabbedBrowser: View {
     @Environment(AppModel.self) private var app
 
-    /// Matches `AdaptiveTabContainer`, which picks its wide layout by idiom.
     static var usesWideLayout: Bool {
         #if os(macOS)
         true
@@ -20,11 +19,12 @@ struct TabbedBrowser: View {
     var body: some View {
         let store = app.tabStore
         Group {
+            #if os(macOS)
+            MacBrowserChrome { tabs }
+            #else
             if Self.usesWideLayout {
                 AdaptiveTabContainer(store: store, cardCornerRadius: TabSwitcherCardMetrics.cornerRadius) {
-                    #if os(iOS)
                     BrowserTabOverview()
-                    #endif
                 } page: { _ in
                     tabs
                 } tabLabel: { tab in
@@ -37,14 +37,15 @@ struct TabbedBrowser: View {
                     SlashSuggestionList()
                         .padding(6)
                 }
-                #if os(macOS)
-                // The tab strip is the way between tabs on Mac.
-                .tabOverviewDisabled()
-                // Up into the hidden title bar, beside the window controls.
-                .ignoresSafeArea(.container, edges: .top)
-                #endif
+                .overlayPreferenceValue(EditingAnswerKey.self, alignment: .bottom) { card in
+                    if !store.isShowingTabSwitcher {
+                        card
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 8)
+                            .frame(maxWidth: 720)
+                    }
+                }
             } else {
-                #if os(iOS)
                 TabZoomContainer(store: store, cardCornerRadius: TabSwitcherCardMetrics.cornerRadius) {
                     BrowserTabOverview()
                 } page: { _ in
@@ -54,8 +55,8 @@ struct TabbedBrowser: View {
                         .ignoresSafeArea(.container, edges: .bottom)
                 }
                 .ignoresSafeArea(.container, edges: .bottom)
-                #endif
             }
+            #endif
         }
         .onTabSelectionChange(in: store) { _, newTabID in
             // The agent works in the selected tab: while it does, the tab strip and toolbar
@@ -71,12 +72,25 @@ struct TabbedBrowser: View {
 
     private var tabs: some View {
         LiveTabStack(store: app.tabStore) { tab in
+            #if os(macOS)
+            BrowserTabContent(tabID: tab.id)
+            #else
             BrowserTabPage(tabID: tab.id)
+            #endif
         }
     }
 }
 
 #if os(iOS)
+// Keep the answer above the iPad toolbar's tap-to-dismiss layer while editing.
+private struct EditingAnswerKey: PreferenceKey {
+    static var defaultValue: AnswerCard? { nil }
+
+    static func reduce(value: inout AnswerCard?, nextValue: () -> AnswerCard?) {
+        value = value ?? nextValue()
+    }
+}
+
 /// The tab overview, with Skills and Settings in its top bar.
 private struct BrowserTabOverview: View {
     @Environment(AppModel.self) private var app
@@ -99,10 +113,7 @@ private struct BrowserTabOverview: View {
         }
     }
 }
-#endif
 
-/// One tab: its web view under the agent's top bar, with the tab's bottom bar on iPhone. On iPad
-/// the page's items (Forward, Reload, Share) go to the top toolbar instead.
 private struct BrowserTabPage: View {
     @Environment(AppModel.self) private var app
     let tabID: UUID
@@ -111,30 +122,35 @@ private struct BrowserTabPage: View {
         let stack = NavigationStack(path: app.tabStore.pathBinding(for: tabID)) {
             BrowserTabContent(tabID: tabID)
         }
-        #if os(iOS)
         if TabbedBrowser.usesWideLayout {
             stack.registersTabBarItems(for: tabID, in: app.tabStore)
         } else {
-            stack.tabBottomBar(for: tabID, in: app.tabStore) { items in
-                BrowserBottomBar(tabID: tabID, items: items)
+            GeometryReader { proxy in
+                // Only the part of the home indicator left uncovered contributes to the bar's gap.
+                let homeInset = max(0, DisplayMetrics.safeAreaInsets.bottom - proxy.safeAreaInsets.bottom)
+                let barGap = homeInset - TabBottomBarMetrics.safeAreaOverhang
+                stack.tabBottomBar(for: tabID, in: app.tabStore) { items in
+                    BrowserBottomBar(tabID: tabID, items: items)
+                        .padding(.bottom, max(0, 8 - barGap))
+                }
             }
         }
-        #else
-        stack.registersTabBarItems(for: tabID, in: app.tabStore)
-        #endif
     }
 }
+#endif
 
 private struct BrowserTabContent: View {
     @Environment(AppModel.self) private var app
     @Environment(\.layoutDirection) private var layoutDirection
+    @State private var webView: OakWebView?
+    #if os(iOS)
     @State private var stepsExpanded = false
     @State private var topBarInset: CGFloat = 0
     @State private var pageHeight: CGFloat = 0
+    #endif
     let tabID: UUID
 
     var body: some View {
-        let webView = app.browser.tab(forKey: tabID)
         // The tab the agent and the browser state (progress, dialogs, answer) belong to.
         let isActive = webView != nil && app.browser.webView === webView
         ZStack(alignment: .bottom) {
@@ -167,35 +183,39 @@ private struct BrowserTabContent: View {
 
                 ControlOverlay()
 
+                #if os(iOS)
                 VStack(spacing: 8) {
                     SlashAutocompleteHost(showsSuggestions: !TabbedBrowser.usesWideLayout)
-                    if app.session.finalAnswer != nil {
-                        let completedRecord = !app.session.isRunning ? app.session.lastRecord.flatMap { $0.succeeded ? $0 : nil } : nil
-                        AnswerCard(markdown: app.session.finalAnswer ?? "",
-                                   canFollowUp: !app.session.isRunning && !app.session.conversation.messages.isEmpty,
-                                   onFollowUp: { app.beginFollowUp() },
-                                   onShowSteps: { stepsExpanded = true },
-                                   onSaveAsSkill: completedRecord.map { record in { app.saveAsSkill(record) } },
-                                   onDismiss: { app.session.finalAnswer = nil })
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    if let answer = app.session.finalAnswer, !app.promptIsFocused || pageHeight >= 120 {
+                        let card = AnswerCard(markdown: answer) {
+                            app.endPromptEditing()
+                            stepsExpanded = true
+                        }
+                        if TabbedBrowser.usesWideLayout && app.omniboxEditing {
+                            Color.clear.frame(height: 0).preference(key: EditingAnswerKey.self, value: card)
+                        } else {
+                            card.transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
                 .frame(maxWidth: 720)
                 .animation(.snappy, value: app.session.finalAnswer)
+                #endif
             }
         }
         // Everything the bars, status bar, home indicator and keyboard cover (the web view
         // itself ignores the safe area to draw under them).
-        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets in
-            guard isActive else { return }
+        .onGeometryChange(for: EdgeInsets?.self) { isActive ? $0.safeAreaInsets : nil } action: { insets in
+            guard let insets else { return }
             let ltr = layoutDirection == .leftToRight
             app.browser.setObscuredInsets(top: insets.top,
                                           left: ltr ? insets.leading : insets.trailing,
                                           bottom: insets.bottom,
                                           right: ltr ? insets.trailing : insets.leading)
         }
+        #if os(iOS)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         // The bar floats over the page; only its collapsed height insets the page, so expanding
         // the steps never moves or re-insets the web view.
@@ -210,17 +230,10 @@ private struct BrowserTabContent: View {
                             padding: EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16),
                             onInsetChange: { topBarInset = $0 },
                             maxStepsHeight: min(420, max(120, pageHeight - 16)))
-                    .frame(maxWidth: 640)
-                    .frame(maxWidth: .infinity)
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
-        #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
-        #else
-        .toolbar(removing: .title)
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        #endif
         .tabOmniboxAccessory(isEnabled: shareURL(webView) != nil) {
             if let url = shareURL(webView) {
                 ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
@@ -239,7 +252,8 @@ private struct BrowserTabContent: View {
                 .accessibilityIdentifier("reloadButton")
         }
         .tabPage(pathToken: String?.none)
-        .task(id: tabID) { app.attachTabs().materialize(tabID) }
+        #endif
+        .task(id: tabID) { webView = app.attachTabs().materialize(tabID) }
     }
 
     private func shareURL(_ webView: OakWebView?) -> URL? {
@@ -256,11 +270,9 @@ private struct BrowserBottomBar: View {
     @Environment(AppModel.self) private var app
     let tabID: UUID
     let items: TabBottomBarItems
-    @State private var keyboardShown = false
 
     private static let height = TabBottomBarMetrics.itemHeight
     private static let horizontalInset: CGFloat = 16
-    private static let keyboardGap: CGFloat = 14
 
     var body: some View {
         let isSelected = app.tabStore.selectedTabID == tabID
@@ -282,17 +294,8 @@ private struct BrowserBottomBar: View {
         .animation(.snappy(duration: 0.3), value: isEditing)
         .frame(maxWidth: 640)
         .padding(.horizontal, Self.horizontalInset - TabBottomBarMetrics.horizontalInset)
-        .padding(.bottom, keyboardShown ? Self.keyboardGap : 0)
         .frame(maxWidth: .infinity)
         .modifier(WebScrollEdge(webView: app.browser.tab(forKey: tabID)))
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
-            let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-            withAnimation(.easeOut(duration: duration)) { keyboardShown = true }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
-            let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-            withAnimation(.easeOut(duration: duration)) { keyboardShown = false }
-        }
     }
 
     private func omnibox(isSelected: Bool, isEditing: Bool) -> some View {

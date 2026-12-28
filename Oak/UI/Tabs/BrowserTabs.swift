@@ -73,9 +73,9 @@ final class BrowserTabSync: BrowserTabObserver {
         browser.activateTab(key: tab.id)
     }
 
-    func materialize(_ tabID: UUID) {
-        guard let tab = store.tabs.first(where: { $0.id == tabID }) else { return }
-        browser.materializeTab(key: tab.id, url: tab.root.url)
+    func materialize(_ tabID: UUID) -> OakWebView? {
+        guard let tab = store.tabs.first(where: { $0.id == tabID }) else { return nil }
+        return browser.materializeTab(key: tab.id, url: tab.root.url)
     }
 
     private func storeClosedTabs(_ ids: [UUID]) {

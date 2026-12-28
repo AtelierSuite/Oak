@@ -20,8 +20,19 @@ final class AppModel {
     var router: ModelRouter
 
     /// Text in the prompt bar (the arguments, when a command chip is selected).
-    var promptText = "" {
-        didSet { promptTextChanged() }
+    var promptText: String {
+        get { promptFieldText }
+        set {
+            promptFieldText = newValue
+            recognizeTypedCommand()
+        }
+    }
+    // Let the field commit its edit before replacing a typed command with a chip.
+    var promptFieldText = "" {
+        didSet {
+            promptError = nil
+            suggestionIndex = 0
+        }
     }
     /// The slash command shown as a token chip in the prompt bar (#13), e.g. "order-groceries".
     var selectedCommand: String?
@@ -206,15 +217,12 @@ final class AppModel {
         promptError = nil
     }
 
-    private func promptTextChanged() {
-        promptError = nil
-        suggestionIndex = 0
-        // "/name " typed out in full becomes a chip.
+    func recognizeTypedCommand() {
         if selectedCommand == nil, promptText.hasPrefix("/"), let space = promptText.firstIndex(where: \.isWhitespace) {
             let name = String(promptText[promptText.index(after: promptText.startIndex)..<space])
             if skills.skill(named: name)?.enabled == true || SlashCommand.Builtin(rawValue: name) != nil {
                 selectedCommand = name
-                promptText = String(promptText[promptText.index(after: space)...])
+                promptFieldText = String(promptText[promptText.index(after: space)...])
             }
         }
     }
